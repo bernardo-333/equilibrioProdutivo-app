@@ -1,6 +1,7 @@
-import firebase from 'firebase/compat/app';
-import 'firebase/compat/auth';
-import 'firebase/compat/database';
+// Único arquivo que conhece o SDK do Firebase. O resto do app usa só o que ele exporta.
+import { initializeApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { getDatabase, onValue, ref, set, update } from 'firebase/database';
 
 const firebaseConfig = {
   apiKey: "AIzaSyBIlCbxhxEucKdBNyMWEwRuFOpEo0dVQx8",
@@ -13,8 +14,18 @@ const firebaseConfig = {
   measurementId: "G-2FZ69XYWZJ"
 };
 
-if (!firebase.apps.length) {
-  firebase.initializeApp(firebaseConfig);
-}
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const database = getDatabase(app);
 
-export default firebase;
+export const onUserChanged = (callback) => onAuthStateChanged(auth, callback);
+export const getCurrentUser = () => auth.currentUser;
+export const login = () => signInWithPopup(auth, new GoogleAuthProvider());
+export const logout = () => signOut(auth);
+
+export const backend = {
+  // Devolve a função que encerra a escuta
+  listen: (path, onData, onError) => onValue(ref(database, path), onData, onError),
+  set: (path, value) => set(ref(database, path), value),
+  update: (path, value) => update(ref(database, path), value)
+};

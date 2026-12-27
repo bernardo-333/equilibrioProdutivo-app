@@ -1,4 +1,5 @@
 import { DB } from './database.js';
+import { calcBalances } from './metrics.js';
 
 // Module-level cache for re-use by modals
 let _cachedLogs = {};
@@ -14,13 +15,6 @@ function _balanceColor(v) {
     if (v > 0) return 'text-green-400';
     if (v < 0) return 'text-red-400';
     return 'text-on-surface-variant';
-}
-
-function _calcBalances(allLogs) {
-    const logs = Object.values(allLogs || {});
-    const diaBalance = logs.reduce((s, l) => s + Number(l.income_dia || 0) - Number(l.expense_dia || 0), 0);
-    const dinheiroBalance = logs.reduce((s, l) => s + Number(l.income_din || 0) - Number(l.expense_din || 0), 0);
-    return { diaBalance, dinheiroBalance };
 }
 
 function _formatDateLabel(dateStr) {
@@ -295,7 +289,10 @@ function _populateDetailModal(type) {
 
 // ─── Public API (window functions) ───────────────────────────────────────────
 
+// Também é aberto pelo Resumo, antes de a aba Finanças ser desenhada
 window.openFinDetailModal = (type) => {
+    _cachedLogs = DB.getAllDailyLogs();
+    if (!document.getElementById('fin-modals-host')) _injectModals();
     _populateDetailModal(type);
     _openModal('fin-detail-modal');
 };
@@ -332,7 +329,7 @@ export function renderFinances() {
     _cachedLogs = allLogs;
     _cachedEmergencyFund = emergencyFund;
 
-    const { diaBalance, dinheiroBalance } = _calcBalances(_cachedLogs);
+    const { diaBalance, dinheiroBalance } = calcBalances(_cachedLogs);
 
     root.innerHTML = _renderCards(diaBalance, dinheiroBalance, emergencyFund);
 

@@ -1,10 +1,12 @@
-import firebase from './firebase.js';
+import { getCurrentUser, login, logout, onUserChanged } from './firebase.js';
 import { DB } from './database.js';
 import { renderDashboard } from './controllers/dashboard-controller.js';
 import { renderPlanner } from './controllers/planner-controller.js';
 import { renderFinances } from './ui-finances.js';
 import { renderSettings } from './ui-settings.js';
-import { escapeHtml, setAccentColor } from './utils.js';
+import { escapeHtml, formatDateKey, setAccentColor } from './utils.js';
+import { setHabits } from './habits.js';
+import { setWakeRuleStart } from './day-rules.js';
 
 function ensureToastHost() {
     let host = document.getElementById('app-toast-host');
@@ -74,7 +76,7 @@ class App {
 
     async signOut() {
         if(confirm('Tem certeza que deseja sair da sua conta?')) {
-            await firebase.auth().signOut();
+            await logout();
         }
     }
 
@@ -113,20 +115,11 @@ class App {
     }
 }
 
-const DEFAULT_HABITS = [
-    { id: 'wakeup_early', name: 'Acordar cedo', icon: 'wb_sunny' },
-    { id: 'gym', name: 'Academia', icon: 'fitness_center' },
-    { id: 'breakfast', name: 'Café da manhã', icon: 'coffee' },
-    { id: 'lunch', name: 'Almoço', icon: 'restaurant' },
-    { id: 'study_dio', name: 'Estudos DIO', icon: 'school' },
-    { id: 'reading', name: 'Leitura', icon: 'menu_book' },
-    { id: 'dinner', name: 'Janta', icon: 'restaurant_menu' },
-    { id: 'fill_notion', name: 'Preencher Notion', icon: 'edit_note' }
-];
-
 function applyUserSettings() {
-    window.APP_HABITS = DB.getHabits() || structuredClone(DEFAULT_HABITS);
-    setAccentColor(DB.getSettings().accent_color || '#72fe8f');
+    setHabits(DB.getHabits());
+    const settings = DB.getSettings();
+    setAccentColor(settings.accent_color || '#72fe8f');
+    setWakeRuleStart(settings.wake_rule_start);
 }
 
 // Gravação recusada: o SDK já desfez a mudança nos dados, falta a tela.
@@ -180,15 +173,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnGoogle.addEventListener('click', async () => {
         try {
-            const provider = new firebase.auth.GoogleAuthProvider();
-            await firebase.auth().signInWithPopup(provider);
+            await login();
         } catch (error) {
             console.error("Erro no login com google:", error);
             window.showToast?.('Erro ao realizar login. Tente novamente.', 'error');
         }
     });
 
-    firebase.auth().onAuthStateChanged(async (user) => {
+    onUserChanged(async (user) => {
         if (user) {
             // Logged in
             
@@ -198,12 +190,14 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (error) {
                 console.error('[DB] Erro ao carregar os dados:', error);
                 window.showToast('Não foi possível carregar seus dados. Tente entrar novamente.', 'error');
-                await firebase.auth().signOut();
+                await logout();
                 return;
             }
             // Saiu da conta enquanto os dados chegavam
-            if (firebase.auth().currentUser?.uid !== user.uid) return;
+            if (getCurrentUser()?.uid !== user.uid) return;
 
+            // A hora de acordar passa a ser obrigatória no primeiro uso; dias anteriores não mudam
+            if (!DB.getSettings().wake_rule_start) DB.saveSettings({ wake_rule_start: formatDateKey() });
             applyUserSettings();
 
             // Mostra o app já renderizado enquanto a splash some por cima

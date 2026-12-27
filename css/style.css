@@ -39,7 +39,7 @@
   font-family: 'Material Symbols Outlined';
   font-weight: 400;
   font-display: block;
-  src: url('/fonts/material-symbols.woff2') format('woff2');
+  src: url('./fonts/material-symbols.woff2') format('woff2');
 }
 
 /* Na camada base para que text-sm, text-lg etc. continuem mudando o tamanho */
@@ -65,20 +65,12 @@
 :root {
   /* System Colors */
   --bg-color: #1E1E1E;
-  --surface-color: #2A2A2A;
-  --surface-highest: #333333;
   --text-primary: #ffffff;
-  --text-secondary: #adaaaa;
-  
-  /* Dynamic Accent Color (Fixed to Blue now) */
+
+  /* Valor inicial; setAccentColor (js/utils.js) aplica a cor do usuário */
   --accent-color: #3b82f6;
   --accent-color-rgb: 59, 130, 246;
-  --accent-container: #1d4ed8;
-  --on-accent: #ffffff;
-  
-  --primary: #3b82f6;
-  --secondary-color: #ff6f7c;
-  --danger-color: #ff7351;
+  --on-accent: #000000; /* legível nas quatro cores de destaque */
 }
 
 body {
@@ -186,6 +178,64 @@ h1, h2, h3, h4, .font-headline {
 .app-toast-error {
   border-color: rgba(248, 113, 113, 0.4);
   background: rgba(127, 29, 29, 0.35);
+}
+
+/* Comemoração do dia perfeito */
+#celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  animation: celebrationOut 0.4s ease 2.2s forwards;
+}
+
+#celebration i {
+  position: absolute;
+  top: -16px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  animation: confettiFall 1.8s ease-in forwards;
+}
+
+.celebration-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 24px 32px;
+  border-radius: 28px;
+  background: var(--accent-color);
+  color: var(--on-accent);
+  font-size: 14px;
+  animation: celebrationPop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.celebration-card strong {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+@keyframes confettiFall {
+  to { transform: translateY(110vh) rotate(540deg); }
+}
+
+@keyframes celebrationPop {
+  from { transform: scale(0.6); opacity: 0; }
+}
+
+@keyframes celebrationOut {
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #celebration i { display: none; }
+  .celebration-card { animation: none; }
 }
 
 @media (min-width: 1024px) {

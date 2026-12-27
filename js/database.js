@@ -1,4 +1,4 @@
-import firebase from './firebase.js';
+import { backend } from './firebase.js';
 import { createDB } from './db-core.js';
 
-export const DB = createDB(() => firebase.database());
+export const DB = createDB(backend);

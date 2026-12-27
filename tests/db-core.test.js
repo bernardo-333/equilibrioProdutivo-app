@@ -8,7 +8,7 @@ const clone = (v) => (v == null ? null : JSON.parse(JSON.stringify(v)));
 const dig = (obj, path) => path.split('/').filter(Boolean).reduce((o, k) => o?.[k] ?? null, obj);
 
 // Imita o SDK: aplica a gravação na hora, avisa o listener e desfaz se o servidor recusar
-function fakeDatabase(initial = null) {
+function fakeBackend(initial = null) {
   const state = { data: { users: { u1: clone(initial) } }, reads: 0, failWrites: false, failRead: false, listener: null };
   const snap = (v) => ({ exists: () => v != null, val: () => clone(v), child: (p) => snap(dig(v, p)) });
   const fire = () => state.listener?.cb(snap(dig(state.data, state.listener.path)));
@@ -22,26 +22,25 @@ function fakeDatabase(initial = null) {
     await null;
     if (state.failWrites) { state.data = before; fire(); throw new Error('PERMISSION_DENIED'); }
   };
-  const ref = (path) => ({
-    on: (_, cb, cancel) => {
+  const backend = {
+    listen: (path, cb, cancel) => {
       state.reads++;
       queueMicrotask(() => {
         if (state.failRead) return cancel(new Error('PERMISSION_DENIED'));
         state.listener = { path, cb };
         fire();
       });
-      return cb;
+      return () => { state.listener = null; };
     },
-    off: () => { state.listener = null; },
-    set: (v) => write(path, () => clone(v)),
-    update: (v) => write(path, (old) => ({ ...old, ...clone(v) }))
-  });
-  return { state, database: () => ({ ref }) };
+    set: (path, v) => write(path, () => clone(v)),
+    update: (path, v) => write(path, (old) => ({ ...old, ...clone(v) }))
+  };
+  return { state, backend };
 }
 
 async function start(initial) {
-  const fake = fakeDatabase(initial);
-  const db = createDB(fake.database);
+  const fake = fakeBackend(initial);
+  const db = createDB(fake.backend);
   await db.init('u1');
   return { db, state: fake.state };
 }
@@ -111,7 +110,7 @@ test('sair limpa os dados e bloqueia gravações', async () => {
 });
 
 test('leitura negada rejeita em vez de seguir sem dados', async () => {
-  const fake = fakeDatabase(sample);
+  const fake = fakeBackend(sample);
   fake.state.failRead = true;
-  await assert.rejects(createDB(fake.database).init('u1'), /PERMISSION_DENIED/);
+  await assert.rejects(createDB(fake.backend).init('u1'), /PERMISSION_DENIED/);
 });
