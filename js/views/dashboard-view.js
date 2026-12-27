@@ -1,3 +1,5 @@
+import { escapeHtml } from '../utils.js';
+
 export function getDashboardHTML({ 
     todayLog, balances, todayPct, missing, isAllDone, weekData, snapWeeks = [], currentWeekIndex = 0, DEFAULT_HABITS, snapMessage, libraryItems 
 }) {
@@ -76,13 +78,13 @@ export function getDashboardHTML({
         return `
             <div class="min-w-[255px] rounded-3xl p-5 border space-y-5 flex flex-col relative cursor-pointer active:scale-95 transition-transform ${theme.card} ${theme.border} ${theme.glow} ${inProgressRing} ${cardOpacity}" onclick="window.openLibraryView('${item.id}')">
                 <div class="flex justify-between items-start">
-                    <span class="text-3xl">${item.emoji || (isBook ? '📘' : '🎓')}</span>
+                    <span class="text-3xl">${escapeHtml(item.emoji) || (isBook ? '📘' : '🎓')}</span>
                     <span class="text-[8px] font-bold ${sc} px-2 py-1 rounded-lg uppercase tracking-widest border${isInProgress ? ' animate-pulse' : ''}">${statusLabels[item.status] || 'Para Iniciar'}</span>
                 </div>
                 <div>
                     <span class="inline-flex items-center px-2 py-1 rounded-lg text-[9px] font-bold uppercase tracking-widest border border-white/10 bg-black/20 text-white/80 mb-2">${isBook ? 'Livro' : 'Curso'}</span>
-                    <h4 class="font-bold text-[var(--text-primary)] text-base leading-tight">${item.title}</h4>
-                    <span class="text-[10px] text-on-surface-variant/50">${item.author || ''}</span>
+                    <h4 class="font-bold text-[var(--text-primary)] text-base leading-tight">${escapeHtml(item.title)}</h4>
+                    <span class="text-[10px] text-on-surface-variant/50">${escapeHtml(item.author)}</span>
                 </div>
                 <div class="space-y-3 mt-auto">
                     <div class="h-1.5 w-full bg-surface-container rounded-full overflow-hidden border border-white/10">
@@ -413,7 +415,7 @@ export function getDashboardHTML({
                                         <div class="w-10 h-10 rounded-xl bg-surface-highest flex items-center justify-center text-on-surface-variant group-hover:text-[var(--text-primary)] transition-colors">
                                             <span class="material-symbols-outlined text-lg" style="font-variation-settings: 'FILL' ${isChecked ? 1 : 0};">${h.icon}</span>
                                         </div>
-                                        <span id="txt-${h.id}" class="text-base font-bold transition-all ${isChecked ? 'line-through opacity-50 text-on-surface-variant' : 'text-[var(--text-primary)]'}">${h.name}</span>
+                                        <span id="txt-${h.id}" class="text-base font-bold transition-all ${isChecked ? 'line-through opacity-50 text-on-surface-variant' : 'text-[var(--text-primary)]'}">${escapeHtml(h.name)}</span>
                                     </div>
                                     <div id="circle-${h.id}" class="w-7 h-7 rounded-full border-2 ${isChecked ? 'bg-primary accent-bg border-primary accent-border' : 'border-on-surface-variant/30 group-hover:border-on-surface-variant/60'} flex items-center justify-center transition-all">
                                         ${isChecked ? '<span class="material-symbols-outlined text-black font-bold mix-blend-color-burn" style="font-size:16px;">check</span>' : ''}
@@ -559,12 +561,12 @@ export function getDashboardHTML({
                             return `
                             <div class="w-full rounded-[28px] p-5 border space-y-5 flex flex-col relative cursor-pointer active:scale-[0.98] transition-transform ${theme.card} ${theme.border} ${theme.glow} ${inProgressRing} ${doneOpacity}" data-lib-type="${item.type}" onclick="window.openLibraryView('${item.id}')">
                                 <div class="flex justify-between items-start">
-                                    <span class="text-3xl filter drop-shadow-md">${item.emoji || (isBook ? '📘' : '🎓')}</span>
+                                    <span class="text-3xl filter drop-shadow-md">${escapeHtml(item.emoji) || (isBook ? '📘' : '🎓')}</span>
                                     <span class="text-[10px] font-bold ${sc} px-3 py-1.5 rounded-xl uppercase tracking-widest border">${statusLabels[item.status] || 'Para Iniciar'}</span>
                                 </div>
                                 <div>
-                                    <span class="text-[10px] font-bold text-on-surface-variant/60 uppercase tracking-widest mb-1 block">${typeLabel} • ${item.author || ''}</span>
-                                    <h4 class="font-bold text-[var(--text-primary)] text-[18px] leading-tight">${item.title}</h4>
+                                    <span class="text-[10px] font-bold text-on-surface-variant/60 uppercase tracking-widest mb-1 block">${typeLabel} • ${escapeHtml(item.author)}</span>
+                                    <h4 class="font-bold text-[var(--text-primary)] text-[18px] leading-tight">${escapeHtml(item.title)}</h4>
                                 </div>
                                 <div class="space-y-3 mt-auto">
                                     <div class="h-2 w-full bg-surface-container rounded-full overflow-hidden border border-white/5">

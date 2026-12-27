@@ -1,5 +1,6 @@
 import { DB } from '../database.js';
 import { getDashboardHTML } from '../views/dashboard-view.js';
+import { escapeHtml } from '../utils.js';
 
 // Habits come from window.APP_HABITS (loaded in app.js from Firebase)
 // Fallback for first render before auth completes
@@ -60,6 +61,12 @@ function getMondayOnOrBefore(dateObj) {
 }
 
 
+// Dia mostrado no Resumo e dia do check-in aberto. O check-in grava sempre no dia em que
+// foi aberto, mesmo que passe da meia-noite antes de fechar.
+let _renderedDate = null;
+let _checkinDate = null;
+const getCheckinDate = () => _checkinDate || formatDateKeyLocal(new Date());
+
 export function renderDashboard() {
     const root = document.getElementById('dashboard-root');
     try {
@@ -72,6 +79,7 @@ export function renderDashboard() {
         // Calculate completion metrics
         const now = new Date();
         const todayStr = formatDateKeyLocal(now);
+        _renderedDate = todayStr;
         const ALL_HABITS = getActiveHabits();
         let habitsCompleted = 0;
         if (!todayLog.habits) todayLog.habits = {};
@@ -263,6 +271,11 @@ export function renderDashboard() {
 }
 
 window.openCheckinModal = () => {
+    // App aberto desde ontem: o formulário na tela ainda tem os valores do dia anterior
+    const today = formatDateKeyLocal(new Date());
+    if (_renderedDate !== today) renderDashboard();
+    _checkinDate = today;
+
     const el = document.getElementById('checkin-modal');
     const overlay = document.getElementById('checkin-modal-overlay');
     const sheet = document.getElementById('checkin-modal-sheet');
@@ -333,7 +346,7 @@ window.openCheckinModal = () => {
 window.closeCheckinModal = () => {
     const amount = (id) => parseFloat(document.getElementById(id)?.value) || 0;
 
-    DB.updateDay(formatDateKeyLocal(new Date()), {
+    DB.updateDay(getCheckinDate(), {
         wake_time: document.getElementById('input-wake-time')?.value || '',
         rest_day: document.getElementById('rest-day-toggle-checkin')?.dataset.active === 'true',
         income_dia: amount('input-fluxo-dia-income'),
@@ -354,7 +367,8 @@ window.closeCheckinModal = () => {
     setTimeout(() => {
         el.classList.add('hidden');
         el.classList.remove('flex');
-        renderDashboard(); 
+        _checkinDate = null;
+        renderDashboard();
     }, 500); // matches duration-500
 };
 
@@ -410,7 +424,7 @@ window.openLibraryView = (itemId) => {
     if (item.genre) rows.push(`
         <div class="bg-surface-container-highest rounded-3xl px-5 py-4 border border-white/5">
             <span class="text-[10px] uppercase font-bold text-on-surface-variant/50 tracking-widest block mb-1">Gênero</span>
-            <p class="font-bold text-[var(--text-primary)]">${item.genre}</p>
+            <p class="font-bold text-[var(--text-primary)]">${escapeHtml(item.genre)}</p>
         </div>`);
     // Rating
     if (item.rating) rows.push(`
@@ -422,7 +436,7 @@ window.openLibraryView = (itemId) => {
     if (item.review) rows.push(`
         <div class="bg-surface-container-highest rounded-3xl px-5 py-4 border border-white/5 space-y-2">
             <span class="text-[10px] uppercase font-bold text-on-surface-variant/50 tracking-widest block">Suas Notas</span>
-            <p class="text-[var(--text-primary)] text-sm leading-relaxed">${item.review}</p>
+            <p class="text-[var(--text-primary)] text-sm leading-relaxed">${escapeHtml(item.review)}</p>
         </div>`);
 
     document.getElementById('library-view-content').innerHTML = rows.join('');
@@ -722,7 +736,7 @@ window.toggleLibDoneSection = () => {
 };
 
 window.setWaterInput = (liters) => {
-    DB.updateDailyMetrics('water', liters);
+    DB.updateDailyMetrics('water', liters, getCheckinDate());
     for (let i = 1; i <= 5; i++) {
         const drop = document.getElementById(`water-drop-${i}`);
         if(drop) {
@@ -758,10 +772,10 @@ window.selectChip = (element, groupClass, silent = false) => {
     if (!silent) {
         const text = element.textContent.trim();
         if (groupClass === 'mood-btn' && moodValues[text]) {
-            DB.updateDailyMetrics('mood', moodValues[text]);
+            DB.updateDailyMetrics('mood', moodValues[text], getCheckinDate());
             recalculateProgress();
         } else if (groupClass === 'sleep-btn' && sleepValues[text]) {
-            DB.updateDailyMetrics('sleep', sleepValues[text]);
+            DB.updateDailyMetrics('sleep', sleepValues[text], getCheckinDate());
             recalculateProgress();
         }
     }
@@ -774,7 +788,7 @@ window.toggleHabit = (habitId, isCompleted) => {
         return;
     }
 
-    DB.updateHabit(habitId, isCompleted);
+    DB.updateHabit(habitId, isCompleted, getCheckinDate());
     recalculateProgress();
     
     // Visual DOM update for the habit row
@@ -827,13 +841,13 @@ window.toggleRestDay = (forceValue = null, silent = false) => {
     }
 
     if (!silent) {
-        DB.updateDailyMetrics('rest_day', next);
+        DB.updateDailyMetrics('rest_day', next, getCheckinDate());
         recalculateProgress();
     }
 };
 
 function recalculateProgress() {
-    const todayLog = DB.getTodayLog();
+    const todayLog = DB.getDayLog(getCheckinDate());
     const ALL_HABITS = getActiveHabits();
     let habitsCompleted = 0;
 

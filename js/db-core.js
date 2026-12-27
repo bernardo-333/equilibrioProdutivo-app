@@ -113,7 +113,9 @@ export function createDB(getDatabase) {
 
     // -- Daily Logs / Habits --
     getDailyLog: (dateStr) => read(`daily_logs/${dateStr}`),
-    getTodayLog: () => ({ ...BLANK_LOG, habits: {}, ...DB.getDailyLog(getTodayStr()) }),
+    // Como getDailyLog, mas com valores padrão quando o dia ainda não tem registro
+    getDayLog: (dateStr) => ({ ...BLANK_LOG, habits: {}, ...DB.getDailyLog(dateStr) }),
+    getTodayLog: () => DB.getDayLog(getTodayStr()),
     getAllDailyLogs: () => read('daily_logs') || {},
     getMonthlyLogs: (yearMonth) => Object.fromEntries(
       Object.entries(DB.getAllDailyLogs()).filter(([date]) => date.startsWith(yearMonth))

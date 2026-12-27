@@ -1,9 +1,14 @@
 import { DB } from '../database.js';
-import { getPlannerHTML } from '../views/planner-view.js';
+import { getPlannerHTML, getDiaryTableRow } from '../views/planner-view.js';
+import { averageMood, averageSleep } from '../metrics.js';
+import { escapeHtml } from '../utils.js';
 
 // Calendar navigation state (persists across re-renders)
 let _calYear = new Date().getFullYear();
 let _calMonth = new Date().getMonth(); // 0-indexed
+
+let _historyMonth = null; // mês exibido no histórico completo, ou null se fechado
+let _habitFilterOpen = false;
 
 window.prevCalMonth = () => {
     _calMonth--;
@@ -50,11 +55,10 @@ function calcDayPct(log, dateStr) {
 
 // Converte um registro do banco (ou a ausência dele) no formato usado pela interface
 function buildDay(rawDate, log) {
-    const [y, m, d] = rawDate.split('-').map(Number);
+    const [, m, d] = rawDate.split('-').map(Number);
     return {
         date: `${String(d).padStart(2, '0')} ${MONTH_NAMES_SHORT[(m || 1) - 1]}`,
         rawDate,
-        monthKey: `${y}-${String(m).padStart(2, '0')}`,
         pct: calcDayPct(log, rawDate),
         mood: log?.mood || null,
         sleep: log?.sleep || null,
@@ -125,14 +129,11 @@ export function renderPlanner() {
         });
     }
 
-    const allHistoryDays = Object.entries(allLogs || {})
-        .sort((a, b) => b[0].localeCompare(a[0]))
-        .map(([ds, log]) => buildDay(ds, log));
-
     const fullHistoryMonths = [];
     const monthCount = {};
-    for (const row of allHistoryDays) {
-        monthCount[row.monthKey] = (monthCount[row.monthKey] || 0) + 1;
+    for (const date of Object.keys(allLogs)) {
+        const key = date.slice(0, 7);
+        monthCount[key] = (monthCount[key] || 0) + 1;
     }
     Object.keys(monthCount)
         .sort((a, b) => b.localeCompare(a))
@@ -145,8 +146,7 @@ export function renderPlanner() {
             });
         });
 
-    const fullHistoryCurrentMonthKey = yearMonth;
-    window._plannerFullHistoryCurrentMonthKey = fullHistoryCurrentMonthKey;
+    window._plannerFullHistoryCurrentMonthKey = yearMonth;
 
     const historyDays = [];
     const curMonth = now.getMonth();
@@ -158,7 +158,6 @@ export function renderPlanner() {
         historyDays.push(buildDay(ds, curMonthLogs[ds]));
     }
 
-    window._plannerHistory = allHistoryDays;
     window._plannerHabitFilter = {
         days: habitFilterDays,
         monthLabel: `${MONTH_NAMES_FULL[month]} ${year}`,
@@ -173,19 +172,6 @@ export function renderPlanner() {
     const logsArr = Object.values(monthLogs);
     const perfectDays = Object.entries(monthLogs).filter(([ds, l]) => calcDayPct(l, ds) === 100 && !l.rest_day).length;
 
-    const sleepLabels = { 'perfeito': 5, 'muito_bom': 4, 'bom': 3, 'mais_ou_menos': 2, 'ruim': 1 };
-    const sleepReverse = { 5: 'perfeito', 4: 'muito_bom', 3: 'bom', 2: 'mais_ou_menos', 1: 'ruim' };
-    const moodLabels = { 'feliz': 5, 'produtivo': 4, 'normal': 3, 'cansado': 2, 'triste': 1 };
-    const moodReverse = { 5: 'feliz', 4: 'produtivo', 3: 'normal', 2: 'cansado', 1: 'triste' };
-
-    let sleepSum = 0, sleepCount = 0, moodSum = 0, moodCount = 0;
-    for (const l of logsArr) {
-        if (l.sleep && sleepLabels[l.sleep]) { sleepSum += sleepLabels[l.sleep]; sleepCount++; }
-        if (l.mood && moodLabels[l.mood]) { moodSum += moodLabels[l.mood]; moodCount++; }
-    }
-    const avgSleep = sleepCount > 0 ? sleepReverse[Math.round(sleepSum / sleepCount)] || 'bom' : '—';
-    const avgMood = moodCount > 0 ? moodReverse[Math.round(moodSum / moodCount)] || 'normal' : '—';
-
     const monthlyTotals = logsArr.reduce((acc, log) => {
         acc.totalGastoDia += Number(log.expense_dia || 0);
         acc.totalGastoDinheiro += Number(log.expense_din || 0);
@@ -194,11 +180,14 @@ export function renderPlanner() {
 
     const metrics = {
         perfectDays,
-        avgSleep,
-        avgMood,
+        avgSleep: averageSleep(logsArr),
+        avgMood: averageMood(logsArr),
         totalGastoDia: monthlyTotals.totalGastoDia,
         totalGastoDinheiro: monthlyTotals.totalGastoDinheiro
     };
+
+    const historyScroll = document.getElementById('full-history-scroll')?.scrollTop || 0;
+    _detailOpen = false;
 
     root.innerHTML = getPlannerHTML({
         calendarData,
@@ -210,15 +199,24 @@ export function renderPlanner() {
         kanbanData,
         habitCatalog: getActiveHabits(),
         habitFilterMonthLabel: `${MONTH_NAMES_FULL[month]} ${year}`,
-        fullHistoryRows: allHistoryDays,
-        fullHistoryMonths,
-        fullHistoryCurrentMonthKey
+        fullHistoryMonths
     });
     initKanbanDragAndDrop();
+    restoreOpenLists(historyScroll);
     } catch (e) {
         console.error('Planner error:', e);
         root.innerHTML = `<div style="color:red; padding:20px; word-break:break-all;"><h3>Erro no Planner:</h3><pre>${e.message}\n${e.stack}</pre></div>`;
     }
+}
+
+// Os modais ficam dentro do Planner e somem ao redesenhar. Quem editou um dia a partir
+// do histórico ou do filtro de hábitos volta para a mesma lista.
+function restoreOpenLists(historyScroll) {
+    if (_historyMonth) {
+        window.openFullHistory(_historyMonth);
+        document.getElementById('full-history-scroll').scrollTop = historyScroll;
+    }
+    if (_habitFilterOpen) window.openHabitFilterModal();
 }
 
 function renderHabitFilterCalendar() {
@@ -275,6 +273,7 @@ window.openHabitFilterModal = () => {
     const sheet = document.getElementById('habit-filter-sheet');
     if (!modal || !overlay || !sheet) return;
 
+    _habitFilterOpen = true;
     const monthLabelEl = document.getElementById('habit-filter-month-label');
     if (monthLabelEl && window._plannerHabitFilter?.monthLabel) {
         monthLabelEl.textContent = window._plannerHabitFilter.monthLabel;
@@ -296,6 +295,7 @@ window.setHabitCalendarFilter = (habitId) => {
 };
 
 window.closeHabitFilterModal = () => {
+    _habitFilterOpen = false;
     const modal = document.getElementById('habit-filter-modal');
     const overlay = document.getElementById('habit-filter-overlay');
     const sheet = document.getElementById('habit-filter-sheet');
@@ -311,10 +311,12 @@ window.closeHabitFilterModal = () => {
 
 // ----- DAILY DETAIL LOGIC -----
 
-// Dia aberto no modal. É uma cópia de trabalho: vale também para dias sem registro,
-// que não existem em _plannerHistory.
+// Dia aberto no modal. É uma cópia de trabalho: vale também para dias sem registro
+// e guarda o que foi digitado antes de salvar.
 let _editingDay = null;
-let _editingDayChanged = false;
+let _detailOpen = false;
+let _detailCloseTimer = null;
+let _plannerStale = false; // houve edição e o Planner atrás do modal está desatualizado
 
 const DETAIL_INPUTS = {
     wake_time: 'input-planner-wake-time',
@@ -326,11 +328,8 @@ const DETAIL_INPUTS = {
 
 function getEditableDay(date) {
     if (_editingDay?.rawDate !== date) {
-        const saved = (window._plannerHistory || []).find(d => d.rawDate === date);
-        _editingDay = saved
-            ? { ...saved, habits: saved.habits.map(h => ({ ...h })) }
-            : { ...buildDay(date, null), isNew: true };
-        _editingDayChanged = false;
+        const log = DB.getDailyLog(date);
+        _editingDay = { ...buildDay(date, log), isNew: !log };
     }
     return _editingDay;
 }
@@ -353,13 +352,17 @@ function applyDayEdit(date, change) {
     const day = getEditableDay(date);
     change(day);
     refreshDayPct(day);
-    _editingDayChanged = true;
+    _plannerStale = true;
     window.openDailyDetail(date, true);
 }
 
 window.openDailyDetail = (date, isEditMode = false) => {
-    const isOpen = !document.getElementById('day-detail-modal').classList.contains('hidden');
-    if (!isOpen) _editingDay = null;
+    const isOpen = _detailOpen;
+    if (!isOpen) {
+        clearTimeout(_detailCloseTimer);
+        _editingDay = null;
+        _detailOpen = true;
+    }
 
     const day = getEditableDay(date);
     if (isOpen) keepTypedValues(day);
@@ -563,7 +566,7 @@ window.openDailyDetail = (date, isEditMode = false) => {
                                 <div class="w-10 h-10 rounded-xl bg-surface-highest flex items-center justify-center">
                                     <span class="material-symbols-outlined text-lg ${h.done ? 'text-primary accent-text' : 'text-on-surface-variant group-hover:text-white'}" style="font-variation-settings: 'FILL' ${h.done ? 1 : 0};">task_alt</span>
                                 </div>
-                                <span class="text-base font-bold transition-all ${h.done ? 'line-through opacity-50 text-on-surface-variant' : 'text-[var(--text-primary)]'}">${h.name}</span>
+                                <span class="text-base font-bold transition-all ${h.done ? 'line-through opacity-50 text-on-surface-variant' : 'text-[var(--text-primary)]'}">${escapeHtml(h.name)}</span>
                             </div>
                             <div class="w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all ${h.done ? 'bg-primary accent-bg border-primary accent-border' : 'border-on-surface-variant/30 group-hover:border-white/40'}">
                                 ${h.done ? '<span class="material-symbols-outlined text-black font-bold mix-blend-color-burn" style="font-size:16px;">check</span>' : ''}
@@ -577,7 +580,7 @@ window.openDailyDetail = (date, isEditMode = false) => {
                                 <div class="w-10 h-10 rounded-xl bg-surface-highest flex items-center justify-center">
                                     <span class="material-symbols-outlined text-lg ${h.done ? 'text-primary accent-text' : 'text-on-surface-variant'}" style="font-variation-settings: 'FILL' ${h.done ? 1 : 0};">task_alt</span>
                                 </div>
-                                <span class="text-base font-bold transition-all ${h.done ? 'line-through text-on-surface-variant' : 'text-on-surface-variant'}">${h.name}</span>
+                                <span class="text-base font-bold transition-all ${h.done ? 'line-through text-on-surface-variant' : 'text-on-surface-variant'}">${escapeHtml(h.name)}</span>
                             </div>
                             ${h.done ? '<div class="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center"><span class="material-symbols-outlined text-primary accent-text font-bold" style="font-size:16px;">check</span></div>' : ''}
                         </div>`;
@@ -597,8 +600,8 @@ window.openDailyDetail = (date, isEditMode = false) => {
         `}
     `;
 
-    // Only un-hide the modal if it's not currently open
-    if (modal.classList.contains('hidden')) {
+    if (!isOpen) {
+        document.getElementById('day-detail-content').scrollTop = 0;
         modal.classList.remove('hidden');
         modal.classList.add('flex');
         requestAnimationFrame(() => {
@@ -646,7 +649,7 @@ window.saveAndCloseDailyDetail = (date) => {
         expense_din: amount('expense_din')
     });
 
-    _editingDayChanged = true;
+    _plannerStale = true;
     window.closeDailyDetail();
 };
 
@@ -657,13 +660,13 @@ window.closeDailyDetail = () => {
 
     overlay.classList.add('opacity-0');
     sheet.classList.add('translate-y-full');
-    setTimeout(() => {
+    _detailOpen = false;
+    _detailCloseTimer = setTimeout(() => {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
         // Os toques são salvos na hora, então fechar pelo X também atualiza o Planner
-        if (_editingDayChanged) renderPlanner();
-        _editingDay = null;
-        _editingDayChanged = false;
+        if (_plannerStale) renderPlanner();
+        _plannerStale = false;
     }, 500);
 };
 
@@ -679,18 +682,16 @@ window.filterFullHistoryMonth = (monthKey) => {
         btn.classList.toggle('text-on-surface-variant', !active);
     });
 
-    let visibleCount = 0;
-    document.querySelectorAll('.history-day-row').forEach(row => {
-        const show = row.dataset.monthKey === monthKey;
-        row.classList.toggle('hidden', !show);
-        if (show) visibleCount++;
-    });
+    const days = Object.entries(DB.getMonthlyLogs(monthKey))
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .map(([date, log]) => buildDay(date, log));
 
-    const empty = document.getElementById('full-history-empty');
-    if (empty) empty.classList.toggle('hidden', visibleCount > 0);
+    _historyMonth = monthKey;
+    document.getElementById('full-history-list').innerHTML = days.map(getDiaryTableRow).join('');
+    document.getElementById('full-history-empty').classList.toggle('hidden', days.length > 0);
 };
 
-window.openFullHistory = () => {
+window.openFullHistory = (monthKey = window._plannerFullHistoryCurrentMonthKey) => {
     const modal = document.getElementById('full-history-modal');
     const sheet = document.getElementById('full-history-sheet');
 
@@ -700,14 +701,11 @@ window.openFullHistory = () => {
         sheet.classList.remove('scale-95', 'opacity-0');
     });
 
-    const defaultMonth = window._plannerFullHistoryCurrentMonthKey
-        || document.querySelector('.history-month-btn')?.getAttribute('data-month-key');
-    if (defaultMonth) {
-        window.filterFullHistoryMonth(defaultMonth);
-    }
+    window.filterFullHistoryMonth(monthKey);
 };
 
 window.closeFullHistory = () => {
+    _historyMonth = null;
     const modal = document.getElementById('full-history-modal');
     const sheet = document.getElementById('full-history-sheet');
 
@@ -751,7 +749,7 @@ window.openKanbanView = (cardId) => {
     if (card.objective) rows.push(`
         <div class="bg-surface-container-highest rounded-3xl px-5 py-4 border border-white/5 space-y-1">
             <span class="text-[10px] uppercase font-bold text-on-surface-variant/50 tracking-widest block">Objetivo</span>
-            <p class="font-bold text-[var(--text-primary)] text-base leading-snug">${card.objective}</p>
+            <p class="font-bold text-[var(--text-primary)] text-base leading-snug">${escapeHtml(card.objective)}</p>
         </div>`);
     if (card.start || card.end) rows.push(`
         <div class="grid grid-cols-2 gap-3">
@@ -773,7 +771,7 @@ window.openKanbanView = (cardId) => {
     if (card.description) rows.push(`
         <div class="bg-surface-container-highest rounded-3xl px-5 py-4 border border-white/5 space-y-2">
             <span class="text-[10px] uppercase font-bold text-on-surface-variant/50 tracking-widest block">Descrição</span>
-            <p class="text-[var(--text-primary)] text-sm leading-relaxed">${card.description}</p>
+            <p class="text-[var(--text-primary)] text-sm leading-relaxed">${escapeHtml(card.description)}</p>
         </div>`);
 
     document.getElementById('kanban-view-content').innerHTML = rows.join('') || `<p class="text-center text-on-surface-variant/30 text-sm py-8">Sem detalhes adicionados.</p>`;
