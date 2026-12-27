@@ -48,6 +48,28 @@ function calcDayPct(log, dateStr) {
     return Math.round((c / HABITS.length) * 100);
 }
 
+// Converte um registro do banco (ou a ausência dele) no formato usado pela interface
+function buildDay(rawDate, log) {
+    const [y, m, d] = rawDate.split('-').map(Number);
+    return {
+        date: `${String(d).padStart(2, '0')} ${MONTH_NAMES_SHORT[(m || 1) - 1]}`,
+        rawDate,
+        monthKey: `${y}-${String(m).padStart(2, '0')}`,
+        pct: calcDayPct(log, rawDate),
+        mood: log?.mood || null,
+        sleep: log?.sleep || null,
+        water: log?.water || 0,
+        wake_time: log?.wake_time || '',
+        telas: log?.screen_time || 0,
+        income_dia: log?.income_dia || 0,
+        expense_dia: log?.expense_dia || 0,
+        income_din: log?.income_din || 0,
+        expense_din: log?.expense_din || 0,
+        restDay: !!log?.rest_day,
+        habits: getHabitsForDate(rawDate).map(h => ({ id: h.id, name: h.name, done: !!log?.habits?.[h.id] }))
+    };
+}
+
 export async function renderPlanner() {
     const root = document.getElementById('planner-root');
     try {
@@ -105,28 +127,7 @@ export async function renderPlanner() {
 
     const allHistoryDays = Object.entries(allLogs || {})
         .sort((a, b) => b[0].localeCompare(a[0]))
-        .map(([ds, log]) => {
-            const [y, m, d] = ds.split('-').map(Number);
-            const pct = calcDayPct(log, ds);
-            const habits = getHabitsForDate(ds).map(h => ({ id: h.id, name: h.name, done: !!(log.habits && log.habits[h.id]) }));
-            return {
-                date: `${String(d).padStart(2, '0')} ${MONTH_NAMES_SHORT[(m || 1) - 1]}`,
-                rawDate: ds,
-                monthKey: `${y}-${String(m).padStart(2, '0')}`,
-                pct,
-                mood: log.mood || null,
-                sleep: log.sleep || null,
-                water: log.water || 0,
-                wake_time: log.wake_time || '',
-                telas: log.screen_time || 0,
-                income_dia: log.income_dia || 0,
-                expense_dia: log.expense_dia || 0,
-                income_din: log.income_din || 0,
-                expense_din: log.expense_din || 0,
-                restDay: !!log.rest_day,
-                habits
-            };
-        });
+        .map(([ds, log]) => buildDay(ds, log));
 
     const fullHistoryMonths = [];
     const monthCount = {};
@@ -152,28 +153,9 @@ export async function renderPlanner() {
     const curYear = now.getFullYear();
     const curYearMonth = `${curYear}-${String(curMonth + 1).padStart(2, '0')}`;
     const curMonthLogs = isCurrentMonth ? monthLogs : await DB.getMonthlyLogs(curYearMonth);
-    const curDaysInMonth = isCurrentMonth ? daysInMonth : now.getDate();
     for (let d = now.getDate(); d >= 1; d--) {
         const ds = `${curYearMonth}-${String(d).padStart(2, '0')}`;
-        const log = curMonthLogs[ds];
-        const pct = log ? calcDayPct(log, ds) : 0;
-        const habits = getHabitsForDate(ds).map(h => ({ id: h.id, name: h.name, done: !!(log?.habits?.[h.id]) }));
-        historyDays.push({
-            date: `${String(d).padStart(2,'0')} ${MONTH_NAMES_SHORT[curMonth]}`,
-            rawDate: ds,
-            pct,
-            mood: log?.mood || null,
-            sleep: log?.sleep || null,
-            water: log?.water || 0,
-            wake_time: log?.wake_time || '',
-            telas: log?.screen_time || 0,
-            income_dia: log?.income_dia || 0,
-            expense_dia: log?.expense_dia || 0,
-            income_din: log?.income_din || 0,
-            expense_din: log?.expense_din || 0,
-            restDay: !!(log?.rest_day),
-            habits
-        });
+        historyDays.push(buildDay(ds, curMonthLogs[ds]));
     }
 
     window._plannerHistory = allHistoryDays;
@@ -329,32 +311,60 @@ window.closeHabitFilterModal = () => {
 
 // ----- DAILY DETAIL LOGIC -----
 
-window.openDailyDetail = (date, isEditMode = false) => {
-    // Busca novamente do history (que pode ou não estar atualizado dependendo se ele acabou de editar)
-    let day = window._plannerHistory.find(d => d.date === date || d.rawDate === date);
-    if (!day) {
-        const parts = date.split('-').map(Number);
-        if (parts.length !== 3) return;
-        const [y, m, d] = parts;
-        day = {
-            date: `${String(d).padStart(2,'0')} ${MONTH_NAMES_SHORT[(m||1)-1]}`,
-            rawDate: date,
-            pct: 0,
-            mood: null,
-            sleep: null,
-            water: 0,
-            wake_time: '',
-            telas: 0,
-            income_dia: 0,
-            expense_dia: 0,
-            income_din: 0,
-            expense_din: 0,
-            restDay: false,
-            habits: getHabitsForDate(date).map(h => ({ id: h.id, name: h.name, done: false }))
-        };
-        isEditMode = true;
+// Dia aberto no modal. É uma cópia de trabalho: vale também para dias sem registro,
+// que não existem em _plannerHistory.
+let _editingDay = null;
+let _editingDayChanged = false;
+
+const DETAIL_INPUTS = {
+    wake_time: 'input-planner-wake-time',
+    income_dia: 'input-planner-dia-income',
+    expense_dia: 'input-planner-dia-expense',
+    income_din: 'input-planner-din-income',
+    expense_din: 'input-planner-din-expense'
+};
+
+function getEditableDay(date) {
+    if (_editingDay?.rawDate !== date) {
+        const saved = (window._plannerHistory || []).find(d => d.rawDate === date);
+        _editingDay = saved
+            ? { ...saved, habits: saved.habits.map(h => ({ ...h })) }
+            : { ...buildDay(date, null), isNew: true };
+        _editingDayChanged = false;
     }
-    
+    return _editingDay;
+}
+
+// Guarda o que foi digitado e ainda não salvo, para sobreviver ao redesenho do modal
+function keepTypedValues(day) {
+    for (const [field, id] of Object.entries(DETAIL_INPUTS)) {
+        const input = document.getElementById(id);
+        if (input) day[field] = input.value;
+    }
+}
+
+function refreshDayPct(day) {
+    const done = day.habits.filter(h => h.done).length;
+    day.pct = day.restDay ? 100 : (day.habits.length ? Math.round((done / day.habits.length) * 100) : 0);
+}
+
+// Aplica uma edição na cópia de trabalho e redesenha o modal
+function applyDayEdit(date, change) {
+    const day = getEditableDay(date);
+    change(day);
+    refreshDayPct(day);
+    _editingDayChanged = true;
+    window.openDailyDetail(date, true);
+}
+
+window.openDailyDetail = (date, isEditMode = false) => {
+    const isOpen = !document.getElementById('day-detail-modal').classList.contains('hidden');
+    if (!isOpen) _editingDay = null;
+
+    const day = getEditableDay(date);
+    if (isOpen) keepTypedValues(day);
+    if (day.isNew) isEditMode = true;
+
     // Fallback pra date caso seja chamado com rawDate
     const displayDate = day.date || date;
     const rawDate = day.rawDate || date;
@@ -599,50 +609,30 @@ window.openDailyDetail = (date, isEditMode = false) => {
 };
 
 window.toggleHabitForDate = async (date, habitId, isCompleted) => {
-    const day = window._plannerHistory.find(d => d.rawDate === date);
-    if (day?.restDay) {
+    if (getEditableDay(date).restDay) {
         window.showToast?.('Dia de descanso ativo. Desative para editar hábitos.', 'info');
         return;
     }
-
-    // 1. Update remote DB
     await DB.updateHabit(habitId, isCompleted, date);
-    
-    // 2. Update local state
-    if (day) {
-        const h = day.habits.find(hx => hx.id === habitId);
-        if (h) h.done = isCompleted;
-        // recalculate simple local pct just for UI update speed
-        let doneCount = day.habits.filter(hx => hx.done).length;
-        day.pct = Math.round((doneCount / day.habits.length) * 100);
-    }
-    
-    // 3. Immediately re-paint interior
-    window.openDailyDetail(date, true);
+    applyDayEdit(date, day => {
+        const habit = day.habits.find(h => h.id === habitId);
+        if (habit) habit.done = isCompleted;
+    });
 };
 
 window.setQualitativeForDate = async (date, type, value) => {
     await DB.updateDailyMetrics(type, value, date);
-    const day = window._plannerHistory.find(d => d.rawDate === date);
-    if (day) day[type] = value;
-    window.openDailyDetail(date, true);
+    applyDayEdit(date, day => { day[type] = value; });
 };
 
 window.setWaterForDate = async (date, liters) => {
     await DB.updateDailyMetrics('water', liters, date);
-    const day = window._plannerHistory.find(d => d.rawDate === date);
-    if (day) day.water = liters;
-    window.openDailyDetail(date, true);
+    applyDayEdit(date, day => { day.water = liters; });
 };
 
 window.setRestDayForDate = async (date, isRestDay) => {
     await DB.updateDailyMetrics('rest_day', isRestDay, date);
-    const day = window._plannerHistory.find(d => d.rawDate === date);
-    if (day) {
-        day.restDay = isRestDay;
-        day.pct = isRestDay ? 100 : Math.round((day.habits.filter(h => h.done).length / day.habits.length) * 100);
-    }
-    window.openDailyDetail(date, true);
+    applyDayEdit(date, day => { day.restDay = isRestDay; });
 };
 
 window.saveAndCloseDailyDetail = async (date) => {
@@ -672,12 +662,8 @@ window.saveAndCloseDailyDetail = async (date) => {
 
     await Promise.all(updates);
 
-    // Fechar Modal
+    _editingDayChanged = true;
     window.closeDailyDetail();
-    // Render Planner Completo (com os saldos reatualizados)
-    setTimeout(() => {
-        renderPlanner();
-    }, 550);
 };
 
 window.closeDailyDetail = () => {
@@ -690,7 +676,11 @@ window.closeDailyDetail = () => {
     setTimeout(() => {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
-    }, 500); // UI closes securely
+        // Os toques são salvos na hora, então fechar pelo X também atualiza o Planner
+        if (_editingDayChanged) renderPlanner();
+        _editingDay = null;
+        _editingDayChanged = false;
+    }, 500);
 };
 
 // ----- FULL HISTORY LOGIC -----
