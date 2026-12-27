@@ -14,9 +14,9 @@ const getTodayDateStr = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export async function renderSettings() {
+export function renderSettings() {
     const root = document.getElementById('settings-root');
-    const settings = await DB.getSettings();
+    const settings = DB.getSettings();
 
     // List of pre-defined modern soft-dark colors
     const colors = [
@@ -202,10 +202,10 @@ window._removeHabit = (habitId) => {
     if (scrollArea) scrollArea.innerHTML = renderHabitsManagerContent();
 };
 
-window._saveHabits = async () => {
+window._saveHabits = () => {
     const habits = window.APP_HABITS || [];
     if (habits.length === 0) return;
-    await DB.saveHabits(habits);
+    DB.saveHabits(habits);
     window.closeHabitsManager();
     window.showToast?.('Hábitos salvos com sucesso!', 'info');
     // Re-render both tabs so changes take effect immediately
@@ -216,9 +216,9 @@ window._saveHabits = async () => {
     }
 };
 
-window.changeAccentColor = async (colorHex) => {
+window.changeAccentColor = (colorHex) => {
     // Save to DB
-    await DB.saveSettings({ accent_color: colorHex });
+    DB.saveSettings({ accent_color: colorHex });
     
     // Apply immediately to CSS root
     document.documentElement.style.setProperty('--accent-color', colorHex);

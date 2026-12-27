@@ -70,10 +70,10 @@ function buildDay(rawDate, log) {
     };
 }
 
-export async function renderPlanner() {
+export function renderPlanner() {
     const root = document.getElementById('planner-root');
     try {
-    let kanbanData = await DB.getKanbanData();
+    let kanbanData = DB.getKanbanData();
 
     // Expose all cards globally for view modal lookup
     window._kanbanAllCards = [
@@ -92,8 +92,8 @@ export async function renderPlanner() {
     const todayDate = isCurrentMonth ? now.getDate() : daysInMonth; // if past month, all days are "past"
     const firstDayOffset = new Date(year, month, 1).getDay();
 
-    const monthLogs = await DB.getMonthlyLogs(yearMonth);
-    const allLogs = await DB.getAllDailyLogs();
+    const monthLogs = DB.getMonthlyLogs(yearMonth);
+    const allLogs = DB.getAllDailyLogs();
 
     // Calendar heatmap data
     const calendarData = [];
@@ -152,7 +152,7 @@ export async function renderPlanner() {
     const curMonth = now.getMonth();
     const curYear = now.getFullYear();
     const curYearMonth = `${curYear}-${String(curMonth + 1).padStart(2, '0')}`;
-    const curMonthLogs = isCurrentMonth ? monthLogs : await DB.getMonthlyLogs(curYearMonth);
+    const curMonthLogs = isCurrentMonth ? monthLogs : DB.getMonthlyLogs(curYearMonth);
     for (let d = now.getDate(); d >= 1; d--) {
         const ds = `${curYearMonth}-${String(d).padStart(2, '0')}`;
         historyDays.push(buildDay(ds, curMonthLogs[ds]));
@@ -608,59 +608,43 @@ window.openDailyDetail = (date, isEditMode = false) => {
     }
 };
 
-window.toggleHabitForDate = async (date, habitId, isCompleted) => {
+window.toggleHabitForDate = (date, habitId, isCompleted) => {
     if (getEditableDay(date).restDay) {
         window.showToast?.('Dia de descanso ativo. Desative para editar hábitos.', 'info');
         return;
     }
-    await DB.updateHabit(habitId, isCompleted, date);
+    DB.updateHabit(habitId, isCompleted, date);
     applyDayEdit(date, day => {
         const habit = day.habits.find(h => h.id === habitId);
         if (habit) habit.done = isCompleted;
     });
 };
 
-window.setQualitativeForDate = async (date, type, value) => {
-    await DB.updateDailyMetrics(type, value, date);
+window.setQualitativeForDate = (date, type, value) => {
+    DB.updateDailyMetrics(type, value, date);
     applyDayEdit(date, day => { day[type] = value; });
 };
 
-window.setWaterForDate = async (date, liters) => {
-    await DB.updateDailyMetrics('water', liters, date);
+window.setWaterForDate = (date, liters) => {
+    DB.updateDailyMetrics('water', liters, date);
     applyDayEdit(date, day => { day.water = liters; });
 };
 
-window.setRestDayForDate = async (date, isRestDay) => {
-    await DB.updateDailyMetrics('rest_day', isRestDay, date);
+window.setRestDayForDate = (date, isRestDay) => {
+    DB.updateDailyMetrics('rest_day', isRestDay, date);
     applyDayEdit(date, day => { day.restDay = isRestDay; });
 };
 
-window.saveAndCloseDailyDetail = async (date) => {
-    const updates = [];
+window.saveAndCloseDailyDetail = (date) => {
+    const amount = (field) => parseFloat(document.getElementById(DETAIL_INPUTS[field])?.value) || 0;
 
-    const wakeTimeInput = document.getElementById('input-planner-wake-time');
-
-    if (wakeTimeInput) {
-        updates.push(DB.updateDailyMetrics('wake_time', wakeTimeInput.value || '', date));
-    }
-
-    // Busca os 4 campos se estiverem renderizados no HTML
-    const incDiaId = document.getElementById('input-planner-dia-income');
-    const expDiaId = document.getElementById('input-planner-dia-expense');
-    const incDinId = document.getElementById('input-planner-din-income');
-    const expDinId = document.getElementById('input-planner-din-expense');
-    
-    if (incDiaId || expDiaId || incDinId || expDinId) {
-        const payload = {
-            income_dia: incDiaId ? (parseFloat(incDiaId.value) || 0) : 0,
-            expense_dia: expDiaId ? (parseFloat(expDiaId.value) || 0) : 0,
-            income_din: incDinId ? (parseFloat(incDinId.value) || 0) : 0,
-            expense_din: expDinId ? (parseFloat(expDinId.value) || 0) : 0
-        };
-        updates.push(DB.updateDailyFinances(date, payload));
-    }
-
-    await Promise.all(updates);
+    DB.updateDay(date, {
+        wake_time: document.getElementById(DETAIL_INPUTS.wake_time)?.value || '',
+        income_dia: amount('income_dia'),
+        expense_dia: amount('expense_dia'),
+        income_din: amount('income_din'),
+        expense_din: amount('expense_din')
+    });
 
     _editingDayChanged = true;
     window.closeDailyDetail();
@@ -920,7 +904,7 @@ window.setKanbanProgress = (btn) => {
     btn.classList.add('border-blue-400', 'bg-blue-400/20', 'text-blue-400');
 };
 
-window.saveKanbanForm = async () => {
+window.saveKanbanForm = () => {
     const title = document.getElementById('kanban-title').value.trim();
     if (!title) {
         document.getElementById('kanban-title').focus();
@@ -940,10 +924,7 @@ window.saveKanbanForm = async () => {
 
     const progress = document.querySelector('.kanban-progress-btn.text-blue-400')?.dataset.val || 'ideas';
 
-    let kanbanData = await DB.getKanbanData();
-    if (!kanbanData.ideas) kanbanData.ideas = [];
-    if (!kanbanData.doing) kanbanData.doing = [];
-    if (!kanbanData.done) kanbanData.done = [];
+    let kanbanData = DB.getKanbanData();
 
     // Remove card from all columns first (handles both edit and move)
     ['ideas', 'doing', 'done'].forEach(col => {
@@ -953,18 +934,18 @@ window.saveKanbanForm = async () => {
     // Add to the top of the target column
     kanbanData[progress].unshift(card);
 
-    await DB.saveKanbanData(kanbanData);
+    DB.saveKanbanData(kanbanData);
     window.closeKanbanForm();
     setTimeout(() => renderPlanner(), 400);
 };
 
-window.deleteKanbanCard = async () => {
+window.deleteKanbanCard = () => {
     if (_editingKanbanId && confirm('Tem certeza que deseja excluir este card?')) {
-        let kanbanData = await DB.getKanbanData();
+        let kanbanData = DB.getKanbanData();
         ['ideas', 'doing', 'done'].forEach(col => {
             kanbanData[col] = (kanbanData[col] || []).filter(c => c.id !== _editingKanbanId);
         });
-        await DB.saveKanbanData(kanbanData);
+        DB.saveKanbanData(kanbanData);
         window.closeKanbanForm();
         setTimeout(() => renderPlanner(), 400);
     }
@@ -992,7 +973,7 @@ function initKanbanDragAndDrop() {
         col.addEventListener('dragover', function(e) { e.preventDefault(); });
         col.addEventListener('dragenter', function(e) { e.preventDefault(); this.classList.add('border-primary/50', 'bg-white/5'); });
         col.addEventListener('dragleave', function() { this.classList.remove('border-primary/50', 'bg-white/5'); });
-        col.addEventListener('drop', async function() {
+        col.addEventListener('drop', function() {
             this.classList.remove('border-primary/50', 'bg-white/5');
             if (draggedItem) {
                 const emptyMsg = this.querySelector('.kanban-empty-state');
@@ -1003,7 +984,7 @@ function initKanbanDragAndDrop() {
                 const cardId = draggedItem.dataset.cardId;
                 const newColumn = this.dataset.column; // 'ideas', 'doing', or 'done'
                 if (cardId && newColumn) {
-                    let kanbanData = await DB.getKanbanData();
+                    let kanbanData = DB.getKanbanData();
                     let movedCard = null;
                     ['ideas', 'doing', 'done'].forEach(c => {
                         const idx = (kanbanData[c] || []).findIndex(card => card.id === cardId);
@@ -1014,7 +995,7 @@ function initKanbanDragAndDrop() {
                     if (movedCard) {
                         if (!kanbanData[newColumn]) kanbanData[newColumn] = [];
                         kanbanData[newColumn].unshift(movedCard);
-                        await DB.saveKanbanData(kanbanData);
+                        DB.saveKanbanData(kanbanData);
                     }
                 }
             }

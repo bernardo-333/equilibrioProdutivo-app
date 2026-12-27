@@ -179,6 +179,32 @@ class App {
     }
 }
 
+const DEFAULT_HABITS = [
+    { id: 'wakeup_early', name: 'Acordar cedo', icon: 'wb_sunny' },
+    { id: 'gym', name: 'Academia', icon: 'fitness_center' },
+    { id: 'breakfast', name: 'Café da manhã', icon: 'coffee' },
+    { id: 'lunch', name: 'Almoço', icon: 'restaurant' },
+    { id: 'study_dio', name: 'Estudos DIO', icon: 'school' },
+    { id: 'reading', name: 'Leitura', icon: 'menu_book' },
+    { id: 'dinner', name: 'Janta', icon: 'restaurant_menu' },
+    { id: 'fill_notion', name: 'Preencher Notion', icon: 'edit_note' }
+];
+
+function applyUserSettings() {
+    window.APP_HABITS = DB.getHabits() || structuredClone(DEFAULT_HABITS);
+    const accentColor = DB.getSettings().accent_color;
+    if (accentColor) document.documentElement.style.setProperty('--accent-color', accentColor);
+}
+
+// Gravação recusada: o SDK já desfez a mudança nos dados, falta a tela.
+// Com um modal aberto só avisamos; ao fechar, a aba é redesenhada com os dados certos.
+DB.onWriteError = () => {
+    applyUserSettings();
+    window.showToast('Não foi possível salvar. A alteração foi desfeita.', 'error');
+    const modalOpen = [...document.querySelectorAll('[id$="-modal"]')].some(m => !m.classList.contains('hidden'));
+    if (!modalOpen) window.app?.renderTab(window.app.currentTab);
+};
+
 // Auth Lifecycle & UI State
 document.addEventListener('DOMContentLoaded', () => {
     const authScreen = document.getElementById('auth-screen');
@@ -206,26 +232,18 @@ document.addEventListener('DOMContentLoaded', () => {
             // Logged in
             
             // Pass UID to database
-            await DB.init(user.uid);
-
-            // Load custom habits (or fall back to defaults)
-            const DEFAULT_HABITS = [
-                { id: 'wakeup_early', name: 'Acordar cedo', icon: 'wb_sunny' },
-                { id: 'gym', name: 'Academia', icon: 'fitness_center' },
-                { id: 'breakfast', name: 'Café da manhã', icon: 'coffee' },
-                { id: 'lunch', name: 'Almoço', icon: 'restaurant' },
-                { id: 'study_dio', name: 'Estudos DIO', icon: 'school' },
-                { id: 'reading', name: 'Leitura', icon: 'menu_book' },
-                { id: 'dinner', name: 'Janta', icon: 'restaurant_menu' },
-                { id: 'fill_notion', name: 'Preencher Notion', icon: 'edit_note' }
-            ];
-            const savedHabits = await DB.getHabits();
-            window.APP_HABITS = savedHabits || DEFAULT_HABITS;
-
-            const settings = await DB.getSettings();
-            if (settings?.accent_color) {
-                document.documentElement.style.setProperty('--accent-color', settings.accent_color);
+            try {
+                await DB.init(user.uid);
+            } catch (error) {
+                console.error('[DB] Erro ao carregar os dados:', error);
+                window.showToast('Não foi possível carregar seus dados. Tente entrar novamente.', 'error');
+                await firebase.auth().signOut();
+                return;
             }
+            // Saiu da conta enquanto os dados chegavam
+            if (firebase.auth().currentUser?.uid !== user.uid) return;
+
+            applyUserSettings();
 
             // Mostra o app já renderizado enquanto a splash some por cima
             appContainer.classList.remove('opacity-0', 'pointer-events-none');
@@ -244,6 +262,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         } else {
             // Not logged in
+            DB.dispose();
             
             // Show auth blocks
             clearTimeout(splashTimer);

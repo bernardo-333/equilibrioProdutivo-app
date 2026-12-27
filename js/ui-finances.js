@@ -312,51 +312,24 @@ window.openEmergencyEditModal = () => {
 
 window.closeEmergencyEditModal = () => _closeModal('emergency-edit-modal');
 
-window.saveEmergencyFund = async () => {
+window.saveEmergencyFund = () => {
     const input = document.getElementById('input-emergency-fund');
     const val = parseFloat(input?.value) || 0;
-    try {
-        await DB.saveEmergencyFund(val);
-        window.closeEmergencyEditModal();
-        setTimeout(() => renderFinances(), 520);
-        window.showToast('Reserva de emergência atualizada', 'success');
-    } catch (e) {
-        console.error('[Finances] Erro ao salvar reserva', e);
-        window.showToast('Erro ao salvar reserva', 'error');
-    }
+    DB.saveEmergencyFund(val);
+    window.closeEmergencyEditModal();
+    setTimeout(() => renderFinances(), 520);
+    window.showToast('Reserva de emergência atualizada', 'success');
 };
 
 // ─── Entry point ──────────────────────────────────────────────────────────────
 
-export async function renderFinances() {
+export function renderFinances() {
     const root = document.getElementById('finances-root');
 
-    // Loading skeleton
-    root.innerHTML = `
-        <section class="px-4 pt-6 space-y-4">
-            <div class="px-1 mb-2">
-                <div class="h-7 w-28 rounded-xl bg-white/[0.06] mb-2 animate-pulse"></div>
-                <div class="h-3 w-44 rounded-full bg-white/[0.04] animate-pulse"></div>
-            </div>
-            ${[1, 2, 3].map(() => `
-                <div class="rounded-3xl bg-surface-container-low border border-white/[0.08] p-5 animate-pulse">
-                    <div class="flex items-center gap-3 mb-4">
-                        <div class="w-9 h-9 rounded-xl bg-white/[0.06] flex-none"></div>
-                        <div class="h-3 w-24 rounded-full bg-white/[0.06]"></div>
-                    </div>
-                    <div class="h-7 w-32 rounded-xl bg-white/[0.06] mb-2"></div>
-                    <div class="h-3 w-40 rounded-full bg-white/[0.04]"></div>
-                </div>
-            `).join('')}
-        </section>
-    `;
+    const allLogs = DB.getAllDailyLogs();
+    const emergencyFund = DB.getEmergencyFund();
 
-    const [allLogs, emergencyFund] = await Promise.all([
-        DB.getAllDailyLogs(),
-        DB.getEmergencyFund()
-    ]);
-
-    _cachedLogs = allLogs || {};
+    _cachedLogs = allLogs;
     _cachedEmergencyFund = emergencyFund;
 
     const { diaBalance, dinheiroBalance } = _calcBalances(_cachedLogs);
