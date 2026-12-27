@@ -1,0 +1,13 @@
+const SLEEP_LEVELS = { perfeito: 5, muito_bom: 4, bom: 3, mais_ou_menos: 2, ruim: 1 };
+const MOOD_LEVELS = { feliz: 5, produtivo: 4, normal: 3, cansado: 2, ansioso: 2, triste: 1, nervoso: 1 };
+
+// Média dos níveis registrados, devolvida como o nome do nível mais próximo
+function averageLevel(values, levels) {
+    const scores = values.map(v => levels[v]).filter(Boolean);
+    if (!scores.length) return '—';
+    const average = Math.round(scores.reduce((sum, n) => sum + n, 0) / scores.length);
+    return Object.keys(levels).find(name => levels[name] === average);
+}
+
+export const averageSleep = (logs) => averageLevel(logs.map(l => l.sleep), SLEEP_LEVELS);
+export const averageMood = (logs) => averageLevel(logs.map(l => l.mood), MOOD_LEVELS);

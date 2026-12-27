@@ -1,5 +1,6 @@
 import { DB } from '../database.js';
 import { getDashboardHTML } from '../views/dashboard-view.js';
+import { escapeHtml } from '../utils.js';
 
 // Habits come from window.APP_HABITS (loaded in app.js from Firebase)
 // Fallback for first render before auth completes
@@ -60,11 +61,17 @@ function getMondayOnOrBefore(dateObj) {
 }
 
 
-export async function renderDashboard() {
+// Dia mostrado no Resumo e dia do check-in aberto. O check-in grava sempre no dia em que
+// foi aberto, mesmo que passe da meia-noite antes de fechar.
+let _renderedDate = null;
+let _checkinDate = null;
+const getCheckinDate = () => _checkinDate || formatDateKeyLocal(new Date());
+
+export function renderDashboard() {
     const root = document.getElementById('dashboard-root');
     try {
-        const todayLog = await DB.getTodayLog();
-        const libraryItems = await DB.getLibrary();
+        const todayLog = DB.getTodayLog();
+        const libraryItems = DB.getLibrary();
 
         // Store globally for view/edit lookups
         window._libraryItems = libraryItems;
@@ -72,6 +79,7 @@ export async function renderDashboard() {
         // Calculate completion metrics
         const now = new Date();
         const todayStr = formatDateKeyLocal(now);
+        _renderedDate = todayStr;
         const ALL_HABITS = getActiveHabits();
         let habitsCompleted = 0;
         if (!todayLog.habits) todayLog.habits = {};
@@ -86,7 +94,7 @@ export async function renderDashboard() {
 
         // Build weekly snap carousel from all weeks of current month (Mon-Fri)
         const dayNames = ['D','S','T','Q','Q','S','S'];
-        const allLogs = await DB.getAllDailyLogs();
+        const allLogs = DB.getAllDailyLogs();
         const balances = getDashboardBalances(allLogs, todayStr);
 
         const currentMonth = now.getMonth();
@@ -255,14 +263,19 @@ export async function renderDashboard() {
         }
 
         // Ensure dynamic dom texts are synced
-        await recalculateProgress();
+        recalculateProgress();
     } catch (e) {
         console.error(e);
         root.innerHTML = `<div style="color:red; padding:20px; word-break:break-all;"><h3>Erro no Dashboard:</h3><pre>${e.message}\n${e.stack}</pre></div>`;
     }
 }
 
-window.openCheckinModal = async () => {
+window.openCheckinModal = () => {
+    // App aberto desde ontem: o formulário na tela ainda tem os valores do dia anterior
+    const today = formatDateKeyLocal(new Date());
+    if (_renderedDate !== today) renderDashboard();
+    _checkinDate = today;
+
     const el = document.getElementById('checkin-modal');
     const overlay = document.getElementById('checkin-modal-overlay');
     const sheet = document.getElementById('checkin-modal-sheet');
@@ -279,7 +292,7 @@ window.openCheckinModal = async () => {
     if (lblDay) lblDay.textContent = dt.toLocaleDateString('pt-BR', { weekday: 'long' });
 
     // Pre-select saved mood/sleep/water/wake_time
-    const todayLog = await DB.getTodayLog();
+    const todayLog = DB.getTodayLog();
 
     // Mood chips
     const moodMap = { nervoso: 'Nervoso', feliz: 'Feliz', produtivo: 'Produtivo', normal: 'Normal', ansioso: 'Ansioso', cansado: 'Cansado', triste: 'Triste' };
@@ -330,37 +343,17 @@ window.openCheckinModal = async () => {
     });
 };
 
-window.closeCheckinModal = async () => {
-    // Save wake_time before closing
-    const wakeTimeInput = document.getElementById('input-wake-time');
-    const updates = [];
+window.closeCheckinModal = () => {
+    const amount = (id) => parseFloat(document.getElementById(id)?.value) || 0;
 
-    if (wakeTimeInput) {
-        updates.push(DB.updateDailyMetrics('wake_time', wakeTimeInput.value || ''));
-    }
-
-    const restBtn = document.getElementById('rest-day-toggle-checkin');
-    const isRestDay = restBtn?.dataset.active === 'true';
-    updates.push(DB.updateDailyMetrics('rest_day', !!isRestDay));
-
-    // Save Daily Finances
-    const incDiaId = document.getElementById('input-fluxo-dia-income');
-    const expDiaId = document.getElementById('input-fluxo-dia-expense');
-    const incDinId = document.getElementById('input-fluxo-din-income');
-    const expDinId = document.getElementById('input-fluxo-din-expense');
-
-    if (incDiaId || expDiaId || incDinId || expDinId) {
-        const payload = {
-            income_dia: incDiaId ? (parseFloat(incDiaId.value) || 0) : 0,
-            expense_dia: expDiaId ? (parseFloat(expDiaId.value) || 0) : 0,
-            income_din: incDinId ? (parseFloat(incDinId.value) || 0) : 0,
-            expense_din: expDinId ? (parseFloat(expDinId.value) || 0) : 0
-        };
-        const todayStr = formatDateKeyLocal(new Date());
-        updates.push(DB.updateDailyFinances(todayStr, payload));
-    }
-
-    await Promise.all(updates);
+    DB.updateDay(getCheckinDate(), {
+        wake_time: document.getElementById('input-wake-time')?.value || '',
+        rest_day: document.getElementById('rest-day-toggle-checkin')?.dataset.active === 'true',
+        income_dia: amount('input-fluxo-dia-income'),
+        expense_dia: amount('input-fluxo-dia-expense'),
+        income_din: amount('input-fluxo-din-income'),
+        expense_din: amount('input-fluxo-din-expense')
+    });
 
     const el = document.getElementById('checkin-modal');
     const overlay = document.getElementById('checkin-modal-overlay');
@@ -374,7 +367,8 @@ window.closeCheckinModal = async () => {
     setTimeout(() => {
         el.classList.add('hidden');
         el.classList.remove('flex');
-        renderDashboard(); 
+        _checkinDate = null;
+        renderDashboard();
     }, 500); // matches duration-500
 };
 
@@ -430,7 +424,7 @@ window.openLibraryView = (itemId) => {
     if (item.genre) rows.push(`
         <div class="bg-surface-container-highest rounded-3xl px-5 py-4 border border-white/5">
             <span class="text-[10px] uppercase font-bold text-on-surface-variant/50 tracking-widest block mb-1">Gênero</span>
-            <p class="font-bold text-[var(--text-primary)]">${item.genre}</p>
+            <p class="font-bold text-[var(--text-primary)]">${escapeHtml(item.genre)}</p>
         </div>`);
     // Rating
     if (item.rating) rows.push(`
@@ -442,7 +436,7 @@ window.openLibraryView = (itemId) => {
     if (item.review) rows.push(`
         <div class="bg-surface-container-highest rounded-3xl px-5 py-4 border border-white/5 space-y-2">
             <span class="text-[10px] uppercase font-bold text-on-surface-variant/50 tracking-widest block">Suas Notas</span>
-            <p class="text-[var(--text-primary)] text-sm leading-relaxed">${item.review}</p>
+            <p class="text-[var(--text-primary)] text-sm leading-relaxed">${escapeHtml(item.review)}</p>
         </div>`);
 
     document.getElementById('library-view-content').innerHTML = rows.join('');
@@ -643,7 +637,7 @@ window.setLibraryRating = (score) => {
     });
 };
 
-window.saveLibraryForm = async () => {
+window.saveLibraryForm = () => {
     const title = document.getElementById('lib-title').value.trim();
     if (!title) { document.getElementById('lib-title').focus(); return; }
 
@@ -667,12 +661,12 @@ window.saveLibraryForm = async () => {
         review: document.getElementById('lib-review').value.trim()
     };
 
-    await DB.saveLibraryItem(item);
+    DB.saveLibraryItem(item);
     window.closeLibraryForm();
     setTimeout(() => renderDashboard(), 400);
 };
 
-window.adjustLibraryProgress = async (itemId, delta = 1) => {
+window.adjustLibraryProgress = (itemId, delta = 1) => {
     const items = window._libraryItems || [];
     const item = items.find(i => i.id === itemId);
     if (!item) return;
@@ -690,11 +684,11 @@ window.adjustLibraryProgress = async (itemId, delta = 1) => {
     if (nextCurrent === current) return;
 
     const updated = { ...item, current: nextCurrent };
-    await DB.saveLibraryItem(updated);
-    await renderDashboard();
+    DB.saveLibraryItem(updated);
+    renderDashboard();
 };
 
-window.quickSetLibraryProgress = async (itemId) => {
+window.quickSetLibraryProgress = (itemId) => {
     const items = window._libraryItems || [];
     const item = items.find(i => i.id === itemId);
     if (!item) return;
@@ -720,13 +714,13 @@ window.quickSetLibraryProgress = async (itemId) => {
     if (nextCurrent === current) return;
 
     const updated = { ...item, current: nextCurrent };
-    await DB.saveLibraryItem(updated);
-    await renderDashboard();
+    DB.saveLibraryItem(updated);
+    renderDashboard();
 };
 
-window.deleteLibraryItem = async () => {
+window.deleteLibraryItem = () => {
     if (window._editingLibId && confirm('Tem certeza que deseja excluir esta obra?')) {
-        await DB.deleteLibraryItem(window._editingLibId);
+        DB.deleteLibraryItem(window._editingLibId);
         window.closeLibraryForm();
         setTimeout(() => renderDashboard(), 400);
     }
@@ -741,8 +735,8 @@ window.toggleLibDoneSection = () => {
     chevron.style.transform = isHidden ? 'rotate(180deg)' : '';
 };
 
-window.setWaterInput = async (liters) => {
-    await DB.updateDailyMetrics('water', liters);
+window.setWaterInput = (liters) => {
+    DB.updateDailyMetrics('water', liters, getCheckinDate());
     for (let i = 1; i <= 5; i++) {
         const drop = document.getElementById(`water-drop-${i}`);
         if(drop) {
@@ -778,23 +772,23 @@ window.selectChip = (element, groupClass, silent = false) => {
     if (!silent) {
         const text = element.textContent.trim();
         if (groupClass === 'mood-btn' && moodValues[text]) {
-            DB.updateDailyMetrics('mood', moodValues[text]);
+            DB.updateDailyMetrics('mood', moodValues[text], getCheckinDate());
             recalculateProgress();
         } else if (groupClass === 'sleep-btn' && sleepValues[text]) {
-            DB.updateDailyMetrics('sleep', sleepValues[text]);
+            DB.updateDailyMetrics('sleep', sleepValues[text], getCheckinDate());
             recalculateProgress();
         }
     }
 };
 
-window.toggleHabit = async (habitId, isCompleted) => {
+window.toggleHabit = (habitId, isCompleted) => {
     const restBtn = document.getElementById('rest-day-toggle-checkin');
     if (restBtn?.dataset.active === 'true') {
         window.showToast?.('Dia de descanso ativo. Desative para editar hábitos.', 'info');
         return;
     }
 
-    await DB.updateHabit(habitId, isCompleted);
+    DB.updateHabit(habitId, isCompleted, getCheckinDate());
     recalculateProgress();
     
     // Visual DOM update for the habit row
@@ -824,23 +818,7 @@ window.toggleHabit = async (habitId, isCompleted) => {
     }
 };
 
-window.setQualitative = async (type, value) => {
-    await DB.updateDailyMetrics(type, value);
-    recalculateProgress();
-    renderDashboard();
-};
-
-window.updateWater = async (diff) => {
-    const todayLog = await DB.getTodayLog();
-    const newCount = Math.max(0, (todayLog.water || 0) + diff);
-    await DB.updateDailyMetrics('water', newCount);
-    
-    const lbl = document.getElementById('lbl-water');
-    if (lbl) lbl.innerText = `${newCount.toFixed(1)} L`;
-    recalculateProgress();
-};
-
-window.toggleRestDay = async (forceValue = null, silent = false) => {
+window.toggleRestDay = (forceValue = null, silent = false) => {
     const btn = document.getElementById('rest-day-toggle-checkin');
     const badge = document.getElementById('rest-day-badge-checkin');
     const habitsSection = document.getElementById('checkin-habits-section');
@@ -863,13 +841,13 @@ window.toggleRestDay = async (forceValue = null, silent = false) => {
     }
 
     if (!silent) {
-        await DB.updateDailyMetrics('rest_day', next);
-        await recalculateProgress();
+        DB.updateDailyMetrics('rest_day', next, getCheckinDate());
+        recalculateProgress();
     }
 };
 
-async function recalculateProgress() {
-    const todayLog = await DB.getTodayLog();
+function recalculateProgress() {
+    const todayLog = DB.getDayLog(getCheckinDate());
     const ALL_HABITS = getActiveHabits();
     let habitsCompleted = 0;
 

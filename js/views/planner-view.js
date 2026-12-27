@@ -1,3 +1,65 @@
+import { escapeHtml } from '../utils.js';
+
+// Mood/Sleep visual config (Matches Check-in for UI consistency)
+const moodConfigs = {
+    "nervoso": { label: "Nervoso", classes: "border-red-500 bg-red-500/20 text-red-500" },
+    "feliz": { label: "Feliz", classes: "border-green-400 bg-green-400/20 text-green-400 shadow-[0_0_15px_rgba(74,222,128,0.2)]" },
+    "produtivo": { label: "Produtivo", classes: "border-cyan-400 bg-cyan-400/20 text-cyan-400" },
+    "normal": { label: "Normal", classes: "border-white/50 bg-white/10 text-white" },
+    "ansioso": { label: "Ansioso", classes: "border-orange-400 bg-orange-400/20 text-orange-400" },
+    "cansado": { label: "Cansado", classes: "border-purple-400 bg-purple-400/20 text-purple-400" },
+    "triste": { label: "Triste", classes: "border-blue-400 bg-blue-400/20 text-blue-400" }
+};
+const sleepConfigs = {
+    "perfeito": { label: "Perfeito", classes: "border-purple-400 bg-purple-400/20 text-purple-400 shadow-[0_0_15px_rgba(192,132,252,0.2)]" },
+    "muito_bom": { label: "Muito bom", classes: "border-blue-400 bg-blue-400/20 text-blue-400" },
+    "bom": { label: "Bom", classes: "border-cyan-400 bg-cyan-400/20 text-cyan-400" },
+    "mais_ou_menos": { label: "Mais ou menos", classes: "border-orange-400 bg-orange-400/20 text-orange-400" },
+    "ruim": { label: "Ruim", classes: "border-red-500 bg-red-500/20 text-red-500" }
+};
+
+const getMoodChip = (moodKey) => {
+    if (!moodKey || !moodConfigs[moodKey]) return `<span class="text-xs font-bold text-on-surface-variant/60">—</span>`;
+    const c = moodConfigs[moodKey];
+    return `<span class="inline-flex items-center justify-center px-2.5 py-1 rounded-xl border text-[10px] font-bold ${c.classes}">${c.label}</span>`;
+};
+
+const getSleepChip = (sleepKey) => {
+    if (!sleepKey || !sleepConfigs[sleepKey]) return `<span class="text-xs font-bold text-on-surface-variant/60">—</span>`;
+    const c = sleepConfigs[sleepKey];
+    return `<span class="inline-flex items-center justify-center px-2.5 py-1 rounded-xl border text-[10px] font-bold ${c.classes}">${c.label}</span>`;
+};
+
+const weekdayFormat = new Intl.DateTimeFormat('pt-BR', { weekday: 'long' });
+const getWeekdayName = (rawDate) => weekdayFormat.format(new Date(`${rawDate}T00:00:00`));
+
+export const getDiaryTableRow = (day) => `
+    <button class="w-full text-left border-b border-white/5 hover:bg-white/[0.03] active:bg-white/[0.06] transition-colors"
+            onclick="window.openDailyDetail('${day.rawDate}')">
+        <div class="grid items-center gap-3 px-3 py-3" style="grid-template-columns: 140px 130px 110px 95px 120px 80px;">
+            <div class="flex items-center gap-2 leading-none">
+                <span class="text-sm font-extrabold text-[var(--text-primary)]">${day.date}</span>
+                <span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/65">${getWeekdayName(day.rawDate)}</span>
+            </div>
+
+            <div>
+                <div class="h-2 w-full bg-surface-highest rounded-full overflow-hidden border border-white/5">
+                    <div class="h-full ${day.restDay ? 'bg-amber-300' : 'bg-primary accent-bg'}" style="width: ${day.pct}%"></div>
+                </div>
+                <div class="text-[10px] font-extrabold ${day.restDay ? 'text-amber-300' : 'text-primary accent-text'} mt-1">${day.restDay ? 'Descanso' : `${day.pct}%`}</div>
+            </div>
+
+            <div>${getMoodChip(day.mood)}</div>
+
+            <div class="text-xs font-bold text-[var(--text-primary)]">${day.wake_time || '--:--'}</div>
+
+            <div>${getSleepChip(day.sleep)}</div>
+
+            <div class="text-xs font-bold text-cyan-300">${Number(day.water || 0)}L</div>
+        </div>
+    </button>
+`;
+
 export function getPlannerHTML({
     calendarData,
     calendarYear,
@@ -7,78 +69,9 @@ export function getPlannerHTML({
     kanbanData,
     habitCatalog = [],
     habitFilterMonthLabel = '',
-    fullHistoryRows = [],
     fullHistoryMonths = [],
-    fullHistoryCurrentMonthKey = '',
     isCurrentMonth = true
 }) {
-    // Mood/Sleep visual config (Matches Check-in for UI consistency)
-    const moodConfigs = {
-        "nervoso": { label: "Nervoso", classes: "border-red-500 bg-red-500/20 text-red-500" },
-        "feliz": { label: "Feliz", classes: "border-green-400 bg-green-400/20 text-green-400 shadow-[0_0_15px_rgba(74,222,128,0.2)]" },
-        "produtivo": { label: "Produtivo", classes: "border-cyan-400 bg-cyan-400/20 text-cyan-400" },
-        "normal": { label: "Normal", classes: "border-white/50 bg-white/10 text-white" },
-        "ansioso": { label: "Ansioso", classes: "border-orange-400 bg-orange-400/20 text-orange-400" },
-        "cansado": { label: "Cansado", classes: "border-purple-400 bg-purple-400/20 text-purple-400" },
-        "triste": { label: "Triste", classes: "border-blue-400 bg-blue-400/20 text-blue-400" }
-    };
-    const sleepConfigs = {
-        "perfeito": { label: "Perfeito", classes: "border-purple-400 bg-purple-400/20 text-purple-400 shadow-[0_0_15px_rgba(192,132,252,0.2)]" },
-        "muito_bom": { label: "Muito bom", classes: "border-blue-400 bg-blue-400/20 text-blue-400" },
-        "bom": { label: "Bom", classes: "border-cyan-400 bg-cyan-400/20 text-cyan-400" },
-        "mais_ou_menos": { label: "Mais ou menos", classes: "border-orange-400 bg-orange-400/20 text-orange-400" },
-        "ruim": { label: "Ruim", classes: "border-red-500 bg-red-500/20 text-red-500" }
-    };
-
-    const getMoodChip = (moodKey) => {
-        if (!moodKey || !moodConfigs[moodKey]) return `<span class="text-xs font-bold text-on-surface-variant/60">—</span>`;
-        const c = moodConfigs[moodKey];
-        return `<span class="inline-flex items-center justify-center px-2.5 py-1 rounded-xl border text-[10px] font-bold ${c.classes}">${c.label}</span>`;
-    };
-
-    const getSleepChip = (sleepKey) => {
-        if (!sleepKey || !sleepConfigs[sleepKey]) return `<span class="text-xs font-bold text-on-surface-variant/60">—</span>`;
-        const c = sleepConfigs[sleepKey];
-        return `<span class="inline-flex items-center justify-center px-2.5 py-1 rounded-xl border text-[10px] font-bold ${c.classes}">${c.label}</span>`;
-    };
-
-    const getWeekdayName = (rawDate) => {
-        if (!rawDate) return '';
-        const dt = new Date(`${rawDate}T00:00:00`);
-        if (Number.isNaN(dt.getTime())) return '';
-        return new Intl.DateTimeFormat('pt-BR', { weekday: 'long' }).format(dt);
-    };
-
-    const getDiaryTableRow = (day, withMonthKey = false) => `
-        <button class="${withMonthKey ? 'history-day-row' : ''} w-full text-left border-b border-white/5 hover:bg-white/[0.03] active:bg-white/[0.06] transition-colors"
-                ${withMonthKey ? `data-month-key="${day.monthKey || ''}"` : ''}
-                onclick="window.openDailyDetail('${day.rawDate}')">
-            <div class="grid items-center gap-3 px-3 py-3" style="grid-template-columns: 140px 130px 110px 95px 120px 80px;">
-                <div class="flex items-center gap-2 leading-none">
-                    <span class="text-sm font-extrabold text-[var(--text-primary)]">${day.date}</span>
-                    <span class="text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/65">${getWeekdayName(day.rawDate)}</span>
-                </div>
-
-                <div>
-                    <div class="h-2 w-full bg-surface-highest rounded-full overflow-hidden border border-white/5">
-                        <div class="h-full ${day.restDay ? 'bg-amber-300' : 'bg-primary accent-bg'}" style="width: ${day.pct}%"></div>
-                    </div>
-                    <div class="text-[10px] font-extrabold ${day.restDay ? 'text-amber-300' : 'text-primary accent-text'} mt-1">${day.restDay ? 'Descanso' : `${day.pct}%`}</div>
-                </div>
-
-                <div>${getMoodChip(day.mood)}</div>
-
-                <div class="text-xs font-bold text-[var(--text-primary)]">${day.wake_time || '--:--'}</div>
-
-                <div>${getSleepChip(day.sleep)}</div>
-
-                <div class="text-xs font-bold text-cyan-300">${Number(day.water || 0)}L</div>
-            </div>
-        </button>
-    `;
-
-    const getHistoryTableRow = (day) => getDiaryTableRow(day, true);
-
     // Calendar: calculate start-of-month weekday offset for correct alignment
     const now = new Date();
     const viewYear = calendarYear ?? now.getFullYear();
@@ -111,10 +104,10 @@ export function getPlannerHTML({
         return `<div title="Dia ${d.day}" ${clickHandler} class="aspect-square w-full rounded-lg ${levelClasses} ${todayRing} relative flex items-center justify-center text-[9px] font-extrabold ${textColor} select-none transition-all duration-200 ${interactions}">${d.day}${perfectMarker}</div>`;
     }).join('');
 
-    const initialRows = historyDays.slice(0, 6).map(day => getDiaryTableRow(day, false)).join('');
+    const initialRows = historyDays.slice(0, 6).map(day => getDiaryTableRow(day)).join('');
 
     return `
-        <div class="space-y-6 pb-12 font-headline animate-[fade-in_0.4s_ease-out]">
+        <div class="space-y-6 pb-12 font-headline animate-[fadeIn_0.4s_ease-out]">
 
             <!-- Calendário e Métricas Integradas -->
             <section class="bg-surface-container-low rounded-[40px] p-6 border border-white/5 shadow-2xl relative overflow-hidden">
@@ -258,11 +251,11 @@ export function getPlannerHTML({
                     <div class="kanban-card flex-none p-4 bg-surface-container rounded-2xl shadow-[0_8px_25px_rgba(0,0,0,0.3)] border border-white/5 cursor-pointer hover:bg-surface-highest hover:border-white/10 transition-all relative overflow-hidden group" draggable="true" data-card-id="${item.id}" onclick="window.openKanbanView('${item.id}')" ondragstart="event.stopPropagation()" >
                                 <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-primary/40 accent-bg opacity-0 group-hover:opacity-100 transition-opacity"></div>
                                 <div class="flex items-start justify-between mb-2">
-                                    <span class="text-2xl leading-none filter drop-shadow-sm">${item.emoji || '🎯'}</span>
+                                    <span class="text-2xl leading-none filter drop-shadow-sm">${escapeHtml(item.emoji) || '🎯'}</span>
                                     ${item.type ? `<span class="text-[8px] font-bold uppercase tracking-widest px-2 py-1 rounded-lg border ${tColor}">${item.type}</span>` : ''}
                                 </div>
-                                <p class="text-[var(--text-primary)] font-bold text-[14px] leading-snug mb-1">${item.title}</p>
-                                ${item.objective ? `<p class="text-on-surface-variant/50 text-[11px] leading-snug line-clamp-2">${item.objective}</p>` : ''}
+                                <p class="text-[var(--text-primary)] font-bold text-[14px] leading-snug mb-1">${escapeHtml(item.title)}</p>
+                                ${item.objective ? `<p class="text-on-surface-variant/50 text-[11px] leading-snug line-clamp-2">${escapeHtml(item.objective)}</p>` : ''}
                             </div>`;
                         };
 
@@ -446,18 +439,15 @@ export function getPlannerHTML({
                 </div>
                 <!-- Filter bar -->
                 <div class="px-8 py-4 flex gap-3 overflow-x-auto hide-scrollbar">
-                    ${(fullHistoryMonths || []).map(m => {
-                        const active = m.key === fullHistoryCurrentMonthKey;
-                        return `<button
-                            class="history-month-btn px-5 py-2 rounded-2xl border font-bold text-xs transition-colors ${active ? 'bg-primary/20 text-primary border-primary/30' : 'bg-white/5 text-on-surface-variant border-transparent hover:bg-white/10'}"
+                    ${fullHistoryMonths.map(m => `<button
+                            class="history-month-btn flex-shrink-0 px-5 py-2 rounded-2xl border font-bold text-xs transition-colors bg-white/5 text-on-surface-variant border-transparent hover:bg-white/10"
                             data-month-key="${m.key}"
                             onclick="window.filterFullHistoryMonth('${m.key}')">
                             ${m.label} <span class="opacity-70">(${m.count})</span>
-                        </button>`;
-                    }).join('')}
+                        </button>`).join('')}
                 </div>
                 <!-- List -->
-                <div class="flex-1 overflow-y-auto px-6 py-2 hide-scrollbar">
+                <div id="full-history-scroll" class="flex-1 overflow-y-auto px-6 py-2 hide-scrollbar">
                     <div class="overflow-x-auto rounded-2xl border border-white/5" style="scrollbar-width:none;">
                         <div class="min-w-[760px] bg-surface-container-low/70 backdrop-blur">
                             <div class="grid items-center gap-3 px-3 py-3 border-b border-white/8 text-[10px] font-bold uppercase tracking-widest text-on-surface-variant/70" style="grid-template-columns: 140px 130px 110px 95px 120px 80px;">
@@ -469,7 +459,7 @@ export function getPlannerHTML({
                                 <span>Água</span>
                             </div>
                             <div id="full-history-list">
-                                ${(fullHistoryRows || []).map(day => getHistoryTableRow(day)).join('')}
+                                <!-- Preenchido ao abrir, um mês por vez -->
                             </div>
                         </div>
                     </div>
@@ -501,7 +491,7 @@ export function getPlannerHTML({
                     <div class="space-y-3">
                         <span class="text-[10px] font-bold tracking-widest uppercase text-on-surface-variant/70 px-2 block">Escolha o hábito</span>
                         <div class="flex gap-2 overflow-x-auto hide-scrollbar pb-1 -mx-2 px-2" style="scrollbar-width:none;">
-                            ${habitCatalog.map(h => `<button data-habit="${h.id}" onclick="window.setHabitCalendarFilter('${h.id}')" class="habit-filter-chip flex-shrink-0 px-4 py-2.5 rounded-2xl border border-white/10 bg-surface-highest text-on-surface-variant text-xs font-bold transition-all hover:bg-white/5">${h.name}</button>`).join('')}
+                            ${habitCatalog.map(h => `<button data-habit="${h.id}" onclick="window.setHabitCalendarFilter('${h.id}')" class="habit-filter-chip flex-shrink-0 px-4 py-2.5 rounded-2xl border border-white/10 bg-surface-highest text-on-surface-variant text-xs font-bold transition-all hover:bg-white/5">${escapeHtml(h.name)}</button>`).join('')}
                         </div>
                     </div>
 

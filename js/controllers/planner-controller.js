@@ -1,9 +1,14 @@
 import { DB } from '../database.js';
-import { getPlannerHTML } from '../views/planner-view.js';
+import { getPlannerHTML, getDiaryTableRow } from '../views/planner-view.js';
+import { averageMood, averageSleep } from '../metrics.js';
+import { escapeHtml } from '../utils.js';
 
 // Calendar navigation state (persists across re-renders)
 let _calYear = new Date().getFullYear();
 let _calMonth = new Date().getMonth(); // 0-indexed
+
+let _historyMonth = null; // mês exibido no histórico completo, ou null se fechado
+let _habitFilterOpen = false;
 
 window.prevCalMonth = () => {
     _calMonth--;
@@ -48,10 +53,31 @@ function calcDayPct(log, dateStr) {
     return Math.round((c / HABITS.length) * 100);
 }
 
-export async function renderPlanner() {
+// Converte um registro do banco (ou a ausência dele) no formato usado pela interface
+function buildDay(rawDate, log) {
+    const [, m, d] = rawDate.split('-').map(Number);
+    return {
+        date: `${String(d).padStart(2, '0')} ${MONTH_NAMES_SHORT[(m || 1) - 1]}`,
+        rawDate,
+        pct: calcDayPct(log, rawDate),
+        mood: log?.mood || null,
+        sleep: log?.sleep || null,
+        water: log?.water || 0,
+        wake_time: log?.wake_time || '',
+        telas: log?.screen_time || 0,
+        income_dia: log?.income_dia || 0,
+        expense_dia: log?.expense_dia || 0,
+        income_din: log?.income_din || 0,
+        expense_din: log?.expense_din || 0,
+        restDay: !!log?.rest_day,
+        habits: getHabitsForDate(rawDate).map(h => ({ id: h.id, name: h.name, done: !!log?.habits?.[h.id] }))
+    };
+}
+
+export function renderPlanner() {
     const root = document.getElementById('planner-root');
     try {
-    let kanbanData = await DB.getKanbanData();
+    let kanbanData = DB.getKanbanData();
 
     // Expose all cards globally for view modal lookup
     window._kanbanAllCards = [
@@ -70,8 +96,8 @@ export async function renderPlanner() {
     const todayDate = isCurrentMonth ? now.getDate() : daysInMonth; // if past month, all days are "past"
     const firstDayOffset = new Date(year, month, 1).getDay();
 
-    const monthLogs = await DB.getMonthlyLogs(yearMonth);
-    const allLogs = await DB.getAllDailyLogs();
+    const monthLogs = DB.getMonthlyLogs(yearMonth);
+    const allLogs = DB.getAllDailyLogs();
 
     // Calendar heatmap data
     const calendarData = [];
@@ -103,35 +129,11 @@ export async function renderPlanner() {
         });
     }
 
-    const allHistoryDays = Object.entries(allLogs || {})
-        .sort((a, b) => b[0].localeCompare(a[0]))
-        .map(([ds, log]) => {
-            const [y, m, d] = ds.split('-').map(Number);
-            const pct = calcDayPct(log, ds);
-            const habits = getHabitsForDate(ds).map(h => ({ id: h.id, name: h.name, done: !!(log.habits && log.habits[h.id]) }));
-            return {
-                date: `${String(d).padStart(2, '0')} ${MONTH_NAMES_SHORT[(m || 1) - 1]}`,
-                rawDate: ds,
-                monthKey: `${y}-${String(m).padStart(2, '0')}`,
-                pct,
-                mood: log.mood || null,
-                sleep: log.sleep || null,
-                water: log.water || 0,
-                wake_time: log.wake_time || '',
-                telas: log.screen_time || 0,
-                income_dia: log.income_dia || 0,
-                expense_dia: log.expense_dia || 0,
-                income_din: log.income_din || 0,
-                expense_din: log.expense_din || 0,
-                restDay: !!log.rest_day,
-                habits
-            };
-        });
-
     const fullHistoryMonths = [];
     const monthCount = {};
-    for (const row of allHistoryDays) {
-        monthCount[row.monthKey] = (monthCount[row.monthKey] || 0) + 1;
+    for (const date of Object.keys(allLogs)) {
+        const key = date.slice(0, 7);
+        monthCount[key] = (monthCount[key] || 0) + 1;
     }
     Object.keys(monthCount)
         .sort((a, b) => b.localeCompare(a))
@@ -144,39 +146,18 @@ export async function renderPlanner() {
             });
         });
 
-    const fullHistoryCurrentMonthKey = yearMonth;
-    window._plannerFullHistoryCurrentMonthKey = fullHistoryCurrentMonthKey;
+    window._plannerFullHistoryCurrentMonthKey = yearMonth;
 
     const historyDays = [];
     const curMonth = now.getMonth();
     const curYear = now.getFullYear();
     const curYearMonth = `${curYear}-${String(curMonth + 1).padStart(2, '0')}`;
-    const curMonthLogs = isCurrentMonth ? monthLogs : await DB.getMonthlyLogs(curYearMonth);
-    const curDaysInMonth = isCurrentMonth ? daysInMonth : now.getDate();
+    const curMonthLogs = isCurrentMonth ? monthLogs : DB.getMonthlyLogs(curYearMonth);
     for (let d = now.getDate(); d >= 1; d--) {
         const ds = `${curYearMonth}-${String(d).padStart(2, '0')}`;
-        const log = curMonthLogs[ds];
-        const pct = log ? calcDayPct(log, ds) : 0;
-        const habits = getHabitsForDate(ds).map(h => ({ id: h.id, name: h.name, done: !!(log?.habits?.[h.id]) }));
-        historyDays.push({
-            date: `${String(d).padStart(2,'0')} ${MONTH_NAMES_SHORT[curMonth]}`,
-            rawDate: ds,
-            pct,
-            mood: log?.mood || null,
-            sleep: log?.sleep || null,
-            water: log?.water || 0,
-            wake_time: log?.wake_time || '',
-            telas: log?.screen_time || 0,
-            income_dia: log?.income_dia || 0,
-            expense_dia: log?.expense_dia || 0,
-            income_din: log?.income_din || 0,
-            expense_din: log?.expense_din || 0,
-            restDay: !!(log?.rest_day),
-            habits
-        });
+        historyDays.push(buildDay(ds, curMonthLogs[ds]));
     }
 
-    window._plannerHistory = allHistoryDays;
     window._plannerHabitFilter = {
         days: habitFilterDays,
         monthLabel: `${MONTH_NAMES_FULL[month]} ${year}`,
@@ -191,19 +172,6 @@ export async function renderPlanner() {
     const logsArr = Object.values(monthLogs);
     const perfectDays = Object.entries(monthLogs).filter(([ds, l]) => calcDayPct(l, ds) === 100 && !l.rest_day).length;
 
-    const sleepLabels = { 'perfeito': 5, 'muito_bom': 4, 'bom': 3, 'mais_ou_menos': 2, 'ruim': 1 };
-    const sleepReverse = { 5: 'perfeito', 4: 'muito_bom', 3: 'bom', 2: 'mais_ou_menos', 1: 'ruim' };
-    const moodLabels = { 'feliz': 5, 'produtivo': 4, 'normal': 3, 'cansado': 2, 'triste': 1 };
-    const moodReverse = { 5: 'feliz', 4: 'produtivo', 3: 'normal', 2: 'cansado', 1: 'triste' };
-
-    let sleepSum = 0, sleepCount = 0, moodSum = 0, moodCount = 0;
-    for (const l of logsArr) {
-        if (l.sleep && sleepLabels[l.sleep]) { sleepSum += sleepLabels[l.sleep]; sleepCount++; }
-        if (l.mood && moodLabels[l.mood]) { moodSum += moodLabels[l.mood]; moodCount++; }
-    }
-    const avgSleep = sleepCount > 0 ? sleepReverse[Math.round(sleepSum / sleepCount)] || 'bom' : '—';
-    const avgMood = moodCount > 0 ? moodReverse[Math.round(moodSum / moodCount)] || 'normal' : '—';
-
     const monthlyTotals = logsArr.reduce((acc, log) => {
         acc.totalGastoDia += Number(log.expense_dia || 0);
         acc.totalGastoDinheiro += Number(log.expense_din || 0);
@@ -212,11 +180,14 @@ export async function renderPlanner() {
 
     const metrics = {
         perfectDays,
-        avgSleep,
-        avgMood,
+        avgSleep: averageSleep(logsArr),
+        avgMood: averageMood(logsArr),
         totalGastoDia: monthlyTotals.totalGastoDia,
         totalGastoDinheiro: monthlyTotals.totalGastoDinheiro
     };
+
+    const historyScroll = document.getElementById('full-history-scroll')?.scrollTop || 0;
+    _detailOpen = false;
 
     root.innerHTML = getPlannerHTML({
         calendarData,
@@ -228,15 +199,24 @@ export async function renderPlanner() {
         kanbanData,
         habitCatalog: getActiveHabits(),
         habitFilterMonthLabel: `${MONTH_NAMES_FULL[month]} ${year}`,
-        fullHistoryRows: allHistoryDays,
-        fullHistoryMonths,
-        fullHistoryCurrentMonthKey
+        fullHistoryMonths
     });
     initKanbanDragAndDrop();
+    restoreOpenLists(historyScroll);
     } catch (e) {
         console.error('Planner error:', e);
         root.innerHTML = `<div style="color:red; padding:20px; word-break:break-all;"><h3>Erro no Planner:</h3><pre>${e.message}\n${e.stack}</pre></div>`;
     }
+}
+
+// Os modais ficam dentro do Planner e somem ao redesenhar. Quem editou um dia a partir
+// do histórico ou do filtro de hábitos volta para a mesma lista.
+function restoreOpenLists(historyScroll) {
+    if (_historyMonth) {
+        window.openFullHistory(_historyMonth);
+        document.getElementById('full-history-scroll').scrollTop = historyScroll;
+    }
+    if (_habitFilterOpen) window.openHabitFilterModal();
 }
 
 function renderHabitFilterCalendar() {
@@ -293,6 +273,7 @@ window.openHabitFilterModal = () => {
     const sheet = document.getElementById('habit-filter-sheet');
     if (!modal || !overlay || !sheet) return;
 
+    _habitFilterOpen = true;
     const monthLabelEl = document.getElementById('habit-filter-month-label');
     if (monthLabelEl && window._plannerHabitFilter?.monthLabel) {
         monthLabelEl.textContent = window._plannerHabitFilter.monthLabel;
@@ -314,6 +295,7 @@ window.setHabitCalendarFilter = (habitId) => {
 };
 
 window.closeHabitFilterModal = () => {
+    _habitFilterOpen = false;
     const modal = document.getElementById('habit-filter-modal');
     const overlay = document.getElementById('habit-filter-overlay');
     const sheet = document.getElementById('habit-filter-sheet');
@@ -329,32 +311,63 @@ window.closeHabitFilterModal = () => {
 
 // ----- DAILY DETAIL LOGIC -----
 
-window.openDailyDetail = (date, isEditMode = false) => {
-    // Busca novamente do history (que pode ou não estar atualizado dependendo se ele acabou de editar)
-    let day = window._plannerHistory.find(d => d.date === date || d.rawDate === date);
-    if (!day) {
-        const parts = date.split('-').map(Number);
-        if (parts.length !== 3) return;
-        const [y, m, d] = parts;
-        day = {
-            date: `${String(d).padStart(2,'0')} ${MONTH_NAMES_SHORT[(m||1)-1]}`,
-            rawDate: date,
-            pct: 0,
-            mood: null,
-            sleep: null,
-            water: 0,
-            wake_time: '',
-            telas: 0,
-            income_dia: 0,
-            expense_dia: 0,
-            income_din: 0,
-            expense_din: 0,
-            restDay: false,
-            habits: getHabitsForDate(date).map(h => ({ id: h.id, name: h.name, done: false }))
-        };
-        isEditMode = true;
+// Dia aberto no modal. É uma cópia de trabalho: vale também para dias sem registro
+// e guarda o que foi digitado antes de salvar.
+let _editingDay = null;
+let _detailOpen = false;
+let _detailCloseTimer = null;
+let _plannerStale = false; // houve edição e o Planner atrás do modal está desatualizado
+
+const DETAIL_INPUTS = {
+    wake_time: 'input-planner-wake-time',
+    income_dia: 'input-planner-dia-income',
+    expense_dia: 'input-planner-dia-expense',
+    income_din: 'input-planner-din-income',
+    expense_din: 'input-planner-din-expense'
+};
+
+function getEditableDay(date) {
+    if (_editingDay?.rawDate !== date) {
+        const log = DB.getDailyLog(date);
+        _editingDay = { ...buildDay(date, log), isNew: !log };
     }
-    
+    return _editingDay;
+}
+
+// Guarda o que foi digitado e ainda não salvo, para sobreviver ao redesenho do modal
+function keepTypedValues(day) {
+    for (const [field, id] of Object.entries(DETAIL_INPUTS)) {
+        const input = document.getElementById(id);
+        if (input) day[field] = input.value;
+    }
+}
+
+function refreshDayPct(day) {
+    const done = day.habits.filter(h => h.done).length;
+    day.pct = day.restDay ? 100 : (day.habits.length ? Math.round((done / day.habits.length) * 100) : 0);
+}
+
+// Aplica uma edição na cópia de trabalho e redesenha o modal
+function applyDayEdit(date, change) {
+    const day = getEditableDay(date);
+    change(day);
+    refreshDayPct(day);
+    _plannerStale = true;
+    window.openDailyDetail(date, true);
+}
+
+window.openDailyDetail = (date, isEditMode = false) => {
+    const isOpen = _detailOpen;
+    if (!isOpen) {
+        clearTimeout(_detailCloseTimer);
+        _editingDay = null;
+        _detailOpen = true;
+    }
+
+    const day = getEditableDay(date);
+    if (isOpen) keepTypedValues(day);
+    if (day.isNew) isEditMode = true;
+
     // Fallback pra date caso seja chamado com rawDate
     const displayDate = day.date || date;
     const rawDate = day.rawDate || date;
@@ -553,7 +566,7 @@ window.openDailyDetail = (date, isEditMode = false) => {
                                 <div class="w-10 h-10 rounded-xl bg-surface-highest flex items-center justify-center">
                                     <span class="material-symbols-outlined text-lg ${h.done ? 'text-primary accent-text' : 'text-on-surface-variant group-hover:text-white'}" style="font-variation-settings: 'FILL' ${h.done ? 1 : 0};">task_alt</span>
                                 </div>
-                                <span class="text-base font-bold transition-all ${h.done ? 'line-through opacity-50 text-on-surface-variant' : 'text-[var(--text-primary)]'}">${h.name}</span>
+                                <span class="text-base font-bold transition-all ${h.done ? 'line-through opacity-50 text-on-surface-variant' : 'text-[var(--text-primary)]'}">${escapeHtml(h.name)}</span>
                             </div>
                             <div class="w-7 h-7 rounded-full border-2 flex items-center justify-center transition-all ${h.done ? 'bg-primary accent-bg border-primary accent-border' : 'border-on-surface-variant/30 group-hover:border-white/40'}">
                                 ${h.done ? '<span class="material-symbols-outlined text-black font-bold mix-blend-color-burn" style="font-size:16px;">check</span>' : ''}
@@ -567,7 +580,7 @@ window.openDailyDetail = (date, isEditMode = false) => {
                                 <div class="w-10 h-10 rounded-xl bg-surface-highest flex items-center justify-center">
                                     <span class="material-symbols-outlined text-lg ${h.done ? 'text-primary accent-text' : 'text-on-surface-variant'}" style="font-variation-settings: 'FILL' ${h.done ? 1 : 0};">task_alt</span>
                                 </div>
-                                <span class="text-base font-bold transition-all ${h.done ? 'line-through text-on-surface-variant' : 'text-on-surface-variant'}">${h.name}</span>
+                                <span class="text-base font-bold transition-all ${h.done ? 'line-through text-on-surface-variant' : 'text-on-surface-variant'}">${escapeHtml(h.name)}</span>
                             </div>
                             ${h.done ? '<div class="w-7 h-7 rounded-full bg-primary/20 flex items-center justify-center"><span class="material-symbols-outlined text-primary accent-text font-bold" style="font-size:16px;">check</span></div>' : ''}
                         </div>`;
@@ -587,8 +600,8 @@ window.openDailyDetail = (date, isEditMode = false) => {
         `}
     `;
 
-    // Only un-hide the modal if it's not currently open
-    if (modal.classList.contains('hidden')) {
+    if (!isOpen) {
+        document.getElementById('day-detail-content').scrollTop = 0;
         modal.classList.remove('hidden');
         modal.classList.add('flex');
         requestAnimationFrame(() => {
@@ -598,86 +611,46 @@ window.openDailyDetail = (date, isEditMode = false) => {
     }
 };
 
-window.toggleHabitForDate = async (date, habitId, isCompleted) => {
-    const day = window._plannerHistory.find(d => d.rawDate === date);
-    if (day?.restDay) {
+window.toggleHabitForDate = (date, habitId, isCompleted) => {
+    if (getEditableDay(date).restDay) {
         window.showToast?.('Dia de descanso ativo. Desative para editar hábitos.', 'info');
         return;
     }
-
-    // 1. Update remote DB
-    await DB.updateHabit(habitId, isCompleted, date);
-    
-    // 2. Update local state
-    if (day) {
-        const h = day.habits.find(hx => hx.id === habitId);
-        if (h) h.done = isCompleted;
-        // recalculate simple local pct just for UI update speed
-        let doneCount = day.habits.filter(hx => hx.done).length;
-        day.pct = Math.round((doneCount / day.habits.length) * 100);
-    }
-    
-    // 3. Immediately re-paint interior
-    window.openDailyDetail(date, true);
+    DB.updateHabit(habitId, isCompleted, date);
+    applyDayEdit(date, day => {
+        const habit = day.habits.find(h => h.id === habitId);
+        if (habit) habit.done = isCompleted;
+    });
 };
 
-window.setQualitativeForDate = async (date, type, value) => {
-    await DB.updateDailyMetrics(type, value, date);
-    const day = window._plannerHistory.find(d => d.rawDate === date);
-    if (day) day[type] = value;
-    window.openDailyDetail(date, true);
+window.setQualitativeForDate = (date, type, value) => {
+    DB.updateDailyMetrics(type, value, date);
+    applyDayEdit(date, day => { day[type] = value; });
 };
 
-window.setWaterForDate = async (date, liters) => {
-    await DB.updateDailyMetrics('water', liters, date);
-    const day = window._plannerHistory.find(d => d.rawDate === date);
-    if (day) day.water = liters;
-    window.openDailyDetail(date, true);
+window.setWaterForDate = (date, liters) => {
+    DB.updateDailyMetrics('water', liters, date);
+    applyDayEdit(date, day => { day.water = liters; });
 };
 
-window.setRestDayForDate = async (date, isRestDay) => {
-    await DB.updateDailyMetrics('rest_day', isRestDay, date);
-    const day = window._plannerHistory.find(d => d.rawDate === date);
-    if (day) {
-        day.restDay = isRestDay;
-        day.pct = isRestDay ? 100 : Math.round((day.habits.filter(h => h.done).length / day.habits.length) * 100);
-    }
-    window.openDailyDetail(date, true);
+window.setRestDayForDate = (date, isRestDay) => {
+    DB.updateDailyMetrics('rest_day', isRestDay, date);
+    applyDayEdit(date, day => { day.restDay = isRestDay; });
 };
 
-window.saveAndCloseDailyDetail = async (date) => {
-    const updates = [];
+window.saveAndCloseDailyDetail = (date) => {
+    const amount = (field) => parseFloat(document.getElementById(DETAIL_INPUTS[field])?.value) || 0;
 
-    const wakeTimeInput = document.getElementById('input-planner-wake-time');
+    DB.updateDay(date, {
+        wake_time: document.getElementById(DETAIL_INPUTS.wake_time)?.value || '',
+        income_dia: amount('income_dia'),
+        expense_dia: amount('expense_dia'),
+        income_din: amount('income_din'),
+        expense_din: amount('expense_din')
+    });
 
-    if (wakeTimeInput) {
-        updates.push(DB.updateDailyMetrics('wake_time', wakeTimeInput.value || '', date));
-    }
-
-    // Busca os 4 campos se estiverem renderizados no HTML
-    const incDiaId = document.getElementById('input-planner-dia-income');
-    const expDiaId = document.getElementById('input-planner-dia-expense');
-    const incDinId = document.getElementById('input-planner-din-income');
-    const expDinId = document.getElementById('input-planner-din-expense');
-    
-    if (incDiaId || expDiaId || incDinId || expDinId) {
-        const payload = {
-            income_dia: incDiaId ? (parseFloat(incDiaId.value) || 0) : 0,
-            expense_dia: expDiaId ? (parseFloat(expDiaId.value) || 0) : 0,
-            income_din: incDinId ? (parseFloat(incDinId.value) || 0) : 0,
-            expense_din: expDinId ? (parseFloat(expDinId.value) || 0) : 0
-        };
-        updates.push(DB.updateDailyFinances(date, payload));
-    }
-
-    await Promise.all(updates);
-
-    // Fechar Modal
+    _plannerStale = true;
     window.closeDailyDetail();
-    // Render Planner Completo (com os saldos reatualizados)
-    setTimeout(() => {
-        renderPlanner();
-    }, 550);
 };
 
 window.closeDailyDetail = () => {
@@ -687,10 +660,14 @@ window.closeDailyDetail = () => {
 
     overlay.classList.add('opacity-0');
     sheet.classList.add('translate-y-full');
-    setTimeout(() => {
+    _detailOpen = false;
+    _detailCloseTimer = setTimeout(() => {
         modal.classList.add('hidden');
         modal.classList.remove('flex');
-    }, 500); // UI closes securely
+        // Os toques são salvos na hora, então fechar pelo X também atualiza o Planner
+        if (_plannerStale) renderPlanner();
+        _plannerStale = false;
+    }, 500);
 };
 
 // ----- FULL HISTORY LOGIC -----
@@ -705,18 +682,16 @@ window.filterFullHistoryMonth = (monthKey) => {
         btn.classList.toggle('text-on-surface-variant', !active);
     });
 
-    let visibleCount = 0;
-    document.querySelectorAll('.history-day-row').forEach(row => {
-        const show = row.dataset.monthKey === monthKey;
-        row.classList.toggle('hidden', !show);
-        if (show) visibleCount++;
-    });
+    const days = Object.entries(DB.getMonthlyLogs(monthKey))
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .map(([date, log]) => buildDay(date, log));
 
-    const empty = document.getElementById('full-history-empty');
-    if (empty) empty.classList.toggle('hidden', visibleCount > 0);
+    _historyMonth = monthKey;
+    document.getElementById('full-history-list').innerHTML = days.map(getDiaryTableRow).join('');
+    document.getElementById('full-history-empty').classList.toggle('hidden', days.length > 0);
 };
 
-window.openFullHistory = () => {
+window.openFullHistory = (monthKey = window._plannerFullHistoryCurrentMonthKey) => {
     const modal = document.getElementById('full-history-modal');
     const sheet = document.getElementById('full-history-sheet');
 
@@ -726,14 +701,11 @@ window.openFullHistory = () => {
         sheet.classList.remove('scale-95', 'opacity-0');
     });
 
-    const defaultMonth = window._plannerFullHistoryCurrentMonthKey
-        || document.querySelector('.history-month-btn')?.getAttribute('data-month-key');
-    if (defaultMonth) {
-        window.filterFullHistoryMonth(defaultMonth);
-    }
+    window.filterFullHistoryMonth(monthKey);
 };
 
 window.closeFullHistory = () => {
+    _historyMonth = null;
     const modal = document.getElementById('full-history-modal');
     const sheet = document.getElementById('full-history-sheet');
 
@@ -777,7 +749,7 @@ window.openKanbanView = (cardId) => {
     if (card.objective) rows.push(`
         <div class="bg-surface-container-highest rounded-3xl px-5 py-4 border border-white/5 space-y-1">
             <span class="text-[10px] uppercase font-bold text-on-surface-variant/50 tracking-widest block">Objetivo</span>
-            <p class="font-bold text-[var(--text-primary)] text-base leading-snug">${card.objective}</p>
+            <p class="font-bold text-[var(--text-primary)] text-base leading-snug">${escapeHtml(card.objective)}</p>
         </div>`);
     if (card.start || card.end) rows.push(`
         <div class="grid grid-cols-2 gap-3">
@@ -799,7 +771,7 @@ window.openKanbanView = (cardId) => {
     if (card.description) rows.push(`
         <div class="bg-surface-container-highest rounded-3xl px-5 py-4 border border-white/5 space-y-2">
             <span class="text-[10px] uppercase font-bold text-on-surface-variant/50 tracking-widest block">Descrição</span>
-            <p class="text-[var(--text-primary)] text-sm leading-relaxed">${card.description}</p>
+            <p class="text-[var(--text-primary)] text-sm leading-relaxed">${escapeHtml(card.description)}</p>
         </div>`);
 
     document.getElementById('kanban-view-content').innerHTML = rows.join('') || `<p class="text-center text-on-surface-variant/30 text-sm py-8">Sem detalhes adicionados.</p>`;
@@ -930,7 +902,7 @@ window.setKanbanProgress = (btn) => {
     btn.classList.add('border-blue-400', 'bg-blue-400/20', 'text-blue-400');
 };
 
-window.saveKanbanForm = async () => {
+window.saveKanbanForm = () => {
     const title = document.getElementById('kanban-title').value.trim();
     if (!title) {
         document.getElementById('kanban-title').focus();
@@ -950,10 +922,7 @@ window.saveKanbanForm = async () => {
 
     const progress = document.querySelector('.kanban-progress-btn.text-blue-400')?.dataset.val || 'ideas';
 
-    let kanbanData = await DB.getKanbanData();
-    if (!kanbanData.ideas) kanbanData.ideas = [];
-    if (!kanbanData.doing) kanbanData.doing = [];
-    if (!kanbanData.done) kanbanData.done = [];
+    let kanbanData = DB.getKanbanData();
 
     // Remove card from all columns first (handles both edit and move)
     ['ideas', 'doing', 'done'].forEach(col => {
@@ -963,18 +932,18 @@ window.saveKanbanForm = async () => {
     // Add to the top of the target column
     kanbanData[progress].unshift(card);
 
-    await DB.saveKanbanData(kanbanData);
+    DB.saveKanbanData(kanbanData);
     window.closeKanbanForm();
     setTimeout(() => renderPlanner(), 400);
 };
 
-window.deleteKanbanCard = async () => {
+window.deleteKanbanCard = () => {
     if (_editingKanbanId && confirm('Tem certeza que deseja excluir este card?')) {
-        let kanbanData = await DB.getKanbanData();
+        let kanbanData = DB.getKanbanData();
         ['ideas', 'doing', 'done'].forEach(col => {
             kanbanData[col] = (kanbanData[col] || []).filter(c => c.id !== _editingKanbanId);
         });
-        await DB.saveKanbanData(kanbanData);
+        DB.saveKanbanData(kanbanData);
         window.closeKanbanForm();
         setTimeout(() => renderPlanner(), 400);
     }
@@ -1002,7 +971,7 @@ function initKanbanDragAndDrop() {
         col.addEventListener('dragover', function(e) { e.preventDefault(); });
         col.addEventListener('dragenter', function(e) { e.preventDefault(); this.classList.add('border-primary/50', 'bg-white/5'); });
         col.addEventListener('dragleave', function() { this.classList.remove('border-primary/50', 'bg-white/5'); });
-        col.addEventListener('drop', async function() {
+        col.addEventListener('drop', function() {
             this.classList.remove('border-primary/50', 'bg-white/5');
             if (draggedItem) {
                 const emptyMsg = this.querySelector('.kanban-empty-state');
@@ -1013,7 +982,7 @@ function initKanbanDragAndDrop() {
                 const cardId = draggedItem.dataset.cardId;
                 const newColumn = this.dataset.column; // 'ideas', 'doing', or 'done'
                 if (cardId && newColumn) {
-                    let kanbanData = await DB.getKanbanData();
+                    let kanbanData = DB.getKanbanData();
                     let movedCard = null;
                     ['ideas', 'doing', 'done'].forEach(c => {
                         const idx = (kanbanData[c] || []).findIndex(card => card.id === cardId);
@@ -1024,7 +993,7 @@ function initKanbanDragAndDrop() {
                     if (movedCard) {
                         if (!kanbanData[newColumn]) kanbanData[newColumn] = [];
                         kanbanData[newColumn].unshift(movedCard);
-                        await DB.saveKanbanData(kanbanData);
+                        DB.saveKanbanData(kanbanData);
                     }
                 }
             }

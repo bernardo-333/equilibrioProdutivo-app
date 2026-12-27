@@ -1,4 +1,5 @@
 import { DB } from './database.js';
+import { escapeHtml, setAccentColor } from './utils.js';
 import { renderDashboard } from './controllers/dashboard-controller.js';
 import { renderPlanner } from './controllers/planner-controller.js';
 
@@ -14,9 +15,9 @@ const getTodayDateStr = () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-export async function renderSettings() {
+export function renderSettings() {
     const root = document.getElementById('settings-root');
-    const settings = await DB.getSettings();
+    const settings = DB.getSettings();
 
     // List of pre-defined modern soft-dark colors
     const colors = [
@@ -74,7 +75,7 @@ function renderHabitsManagerContent() {
                     <div class="w-10 h-10 rounded-xl bg-surface-highest flex items-center justify-center flex-shrink-0">
                         <span class="material-symbols-outlined text-lg text-primary accent-text">${h.icon || 'check_circle'}</span>
                     </div>
-                    <span class="flex-1 font-bold text-sm text-[var(--text-primary)]">${h.name}</span>
+                    <span class="flex-1 font-bold text-sm text-[var(--text-primary)]">${escapeHtml(h.name)}</span>
                     <button onclick="window._removeHabit('${h.id}')" class="w-8 h-8 rounded-lg bg-red-500/10 text-red-400 flex items-center justify-center hover:bg-red-500/20 transition-colors flex-shrink-0">
                         <span class="material-symbols-outlined text-sm">remove</span>
                     </button>
@@ -156,12 +157,12 @@ window.closeHabitsManager = () => {
 window._habitIconPick = (icon, btnEl) => {
     document.querySelectorAll('.habit-icon-opt').forEach(b => {
         b.classList.remove('border-primary', 'bg-primary/20', 'text-primary');
-        b.classList.add('border-white/10', 'text-on-surface-variant');
+        b.classList.add('border-white/10', 'bg-surface-container', 'text-on-surface-variant');
     });
     const target = btnEl || document.querySelector(`.habit-icon-opt[data-icon="${icon}"]`);
     if (target) {
         target.classList.add('border-primary', 'bg-primary/20', 'text-primary');
-        target.classList.remove('border-white/10', 'text-on-surface-variant');
+        target.classList.remove('border-white/10', 'bg-surface-container', 'text-on-surface-variant');
     }
     const input = document.getElementById('new-habit-icon');
     if (input) input.value = icon;
@@ -202,10 +203,10 @@ window._removeHabit = (habitId) => {
     if (scrollArea) scrollArea.innerHTML = renderHabitsManagerContent();
 };
 
-window._saveHabits = async () => {
+window._saveHabits = () => {
     const habits = window.APP_HABITS || [];
     if (habits.length === 0) return;
-    await DB.saveHabits(habits);
+    DB.saveHabits(habits);
     window.closeHabitsManager();
     window.showToast?.('Hábitos salvos com sucesso!', 'info');
     // Re-render both tabs so changes take effect immediately
@@ -216,14 +217,12 @@ window._saveHabits = async () => {
     }
 };
 
-window.changeAccentColor = async (colorHex) => {
+window.changeAccentColor = (colorHex) => {
     // Save to DB
-    await DB.saveSettings({ accent_color: colorHex });
+    DB.saveSettings({ accent_color: colorHex });
     
-    // Apply immediately to CSS root
-    document.documentElement.style.setProperty('--accent-color', colorHex);
-    // document.documentElement.style.setProperty('--accent-container', adjustColorBrightness(colorHex, -0.2)); 
-    
+    setAccentColor(colorHex);
+
     // re-render settings to show selected state
     renderSettings();
 };
