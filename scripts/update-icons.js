@@ -1,4 +1,5 @@
-// Gera public/fonts/material-symbols.woff2 só com os ícones usados no app.
+// Gera css/fonts/material-symbols.woff2 só com os ícones usados no app.
+// Fica em css/ (não em public/) para o build pôr um hash no nome: sem isso, o navegador usa a fonte antiga em cache.
 // Rode `npm run update-icons` sempre que usar um ícone novo (precisa de internet).
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,5 +39,5 @@ const fontUrl = css.match(/url\((https:[^)]+)\) format\('woff2'\)/)?.[1];
 if (!fontUrl) throw new Error('Fonte não encontrada na resposta do Google Fonts.');
 
 const font = Buffer.from(await (await download(fontUrl)).arrayBuffer());
-writeFileSync('public/fonts/material-symbols.woff2', font);
+writeFileSync('css/fonts/material-symbols.woff2', font);
 console.log(`${names.length} ícones, ${(font.length / 1024).toFixed(1)} KB`);
