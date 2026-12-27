@@ -44,16 +44,16 @@ const BLANK_LOG = { habits: {}, mood: null, sleep: null, water: 0, screen_time: 
 // O Realtime Database devolve um objeto quando a lista tem posições vazias
 const toList = (value) => (value ? Object.values(value).filter(Boolean) : []);
 
-export function createDB(getDatabase) {
+export function createDB(backend) {
   let uid = null;
   let snapshot = null;
   let stopListening = null;
 
   const read = (path) => (snapshot ? snapshot.child(path).val() : null);
 
-  const refTo = (path) => {
+  const userPath = (path) => {
     if (!uid) throw new Error('Usuário não autenticado');
-    return getDatabase().ref(`users/${uid}/${path}`);
+    return `users/${uid}/${path}`;
   };
 
   // Resolve com true/false. Erros são avisados em um só lugar, via DB.onWriteError.
@@ -65,8 +65,8 @@ export function createDB(getDatabase) {
       return false;
     }
   );
-  const set = (path, value) => track(refTo(path).set(value));
-  const update = (path, value) => track(refTo(path).update(value));
+  const set = (path, value) => track(backend.set(userPath(path), value));
+  const update = (path, value) => track(backend.update(userPath(path), value));
 
   const DB = {
     onWriteError: null,
@@ -75,18 +75,17 @@ export function createDB(getDatabase) {
     init: async (userId) => {
       DB.dispose();
       uid = userId;
-      const rootRef = getDatabase().ref(`users/${userId}`);
+      const root = `users/${userId}`;
 
       await new Promise((resolve, reject) => {
-        const onValue = rootRef.on('value', (snap) => {
+        stopListening = backend.listen(root, (snap) => {
           snapshot = snap;
           resolve();
         }, reject);
-        stopListening = () => rootRef.off('value', onValue);
       });
 
       // Primeiro acesso: leva os dados locais para a nuvem
-      if (uid === userId && !snapshot.exists()) track(rootRef.set(getLocalDb()));
+      if (uid === userId && !snapshot.exists()) track(backend.set(root, getLocalDb()));
     },
 
     dispose: () => {

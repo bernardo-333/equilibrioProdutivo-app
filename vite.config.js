@@ -7,7 +7,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          firebase: ['firebase/compat/app', 'firebase/compat/auth', 'firebase/compat/database'],
+          firebase: ['firebase/app', 'firebase/auth', 'firebase/database'],
         },
       },
     },

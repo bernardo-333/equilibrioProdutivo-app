@@ -1,4 +1,4 @@
-import firebase from './firebase.js';
+import { getCurrentUser, login, logout, onUserChanged } from './firebase.js';
 import { DB } from './database.js';
 import { renderDashboard } from './controllers/dashboard-controller.js';
 import { renderPlanner } from './controllers/planner-controller.js';
@@ -75,7 +75,7 @@ class App {
 
     async signOut() {
         if(confirm('Tem certeza que deseja sair da sua conta?')) {
-            await firebase.auth().signOut();
+            await logout();
         }
     }
 
@@ -170,15 +170,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
     btnGoogle.addEventListener('click', async () => {
         try {
-            const provider = new firebase.auth.GoogleAuthProvider();
-            await firebase.auth().signInWithPopup(provider);
+            await login();
         } catch (error) {
             console.error("Erro no login com google:", error);
             window.showToast?.('Erro ao realizar login. Tente novamente.', 'error');
         }
     });
 
-    firebase.auth().onAuthStateChanged(async (user) => {
+    onUserChanged(async (user) => {
         if (user) {
             // Logged in
             
@@ -188,11 +187,11 @@ document.addEventListener('DOMContentLoaded', () => {
             } catch (error) {
                 console.error('[DB] Erro ao carregar os dados:', error);
                 window.showToast('Não foi possível carregar seus dados. Tente entrar novamente.', 'error');
-                await firebase.auth().signOut();
+                await logout();
                 return;
             }
             // Saiu da conta enquanto os dados chegavam
-            if (firebase.auth().currentUser?.uid !== user.uid) return;
+            if (getCurrentUser()?.uid !== user.uid) return;
 
             applyUserSettings();
 
