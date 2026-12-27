@@ -18,8 +18,9 @@ export const setHabits = (saved) => { habits = saved || structuredClone(DEFAULT_
 // Inclui os removidos, que continuam valendo no histórico
 export const getAllHabits = () => habits;
 export const getActiveHabits = () => habits.filter(h => !h.deletedAt);
-export const getHabitsForDate = (dateStr) => habits.filter(h =>
-    (!h.createdAt || h.createdAt <= dateStr) && (!h.deletedAt || dateStr < h.deletedAt));
+export const isHabitActiveOn = (h, dateStr) =>
+    (!h.createdAt || h.createdAt <= dateStr) && (!h.deletedAt || dateStr < h.deletedAt);
+export const getHabitsForDate = (dateStr) => habits.filter(h => isHabitActiveOn(h, dateStr));
 
 export function calcDayPct(log, dateStr) {
     if (!log) return 0;

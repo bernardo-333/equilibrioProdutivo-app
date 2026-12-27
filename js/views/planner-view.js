@@ -84,7 +84,7 @@ export function getPlannerHTML({
     const calendarGridHTML = emptyOffsets + calendarData.map(d => {
         const isToday = isCurrentMonth && d.day === now.getDate();
         const canOpen = !d.isFuture;
-        const isPerfectDay = d.level === 3 && d.pct === 100;
+        const isPerfectDay = d.isPerfect;
         let levelClasses = '';
         switch(d.level) {
             case 0: levelClasses = 'bg-white/[0.04]'; break;

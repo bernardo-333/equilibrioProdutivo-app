@@ -4,8 +4,9 @@ import { renderDashboard } from './controllers/dashboard-controller.js';
 import { renderPlanner } from './controllers/planner-controller.js';
 import { renderFinances } from './ui-finances.js';
 import { renderSettings } from './ui-settings.js';
-import { escapeHtml, setAccentColor } from './utils.js';
+import { escapeHtml, formatDateKey, setAccentColor } from './utils.js';
 import { setHabits } from './habits.js';
+import { setWakeRuleStart } from './day-rules.js';
 
 function ensureToastHost() {
     let host = document.getElementById('app-toast-host');
@@ -116,7 +117,9 @@ class App {
 
 function applyUserSettings() {
     setHabits(DB.getHabits());
-    setAccentColor(DB.getSettings().accent_color || '#72fe8f');
+    const settings = DB.getSettings();
+    setAccentColor(settings.accent_color || '#72fe8f');
+    setWakeRuleStart(settings.wake_rule_start);
 }
 
 // Gravação recusada: o SDK já desfez a mudança nos dados, falta a tela.
@@ -193,6 +196,8 @@ document.addEventListener('DOMContentLoaded', () => {
             // Saiu da conta enquanto os dados chegavam
             if (getCurrentUser()?.uid !== user.uid) return;
 
+            // A hora de acordar passa a ser obrigatória no primeiro uso; dias anteriores não mudam
+            if (!DB.getSettings().wake_rule_start) DB.saveSettings({ wake_rule_start: formatDateKey() });
             applyUserSettings();
 
             // Mostra o app já renderizado enquanto a splash some por cima

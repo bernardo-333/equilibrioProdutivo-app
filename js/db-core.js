@@ -39,7 +39,7 @@ function getLocalDb() {
   }
 }
 
-const BLANK_LOG = { habits: {}, mood: null, sleep: null, water: 0, screen_time: 0, rest_day: false };
+const BLANK_LOG = { habits: {}, mood: null, sleep: null, water: 0, rest_day: false };
 
 // O Realtime Database devolve um objeto quando a lista tem posições vazias
 const toList = (value) => (value ? Object.values(value).filter(Boolean) : []);

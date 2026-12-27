@@ -3,6 +3,7 @@ import { getPlannerHTML, getDiaryTableRow } from '../views/planner-view.js';
 import { averageMood, averageSleep } from '../metrics.js';
 import { escapeHtml } from '../utils.js';
 import { getActiveHabits, getHabitsForDate, calcDayPct } from '../habits.js';
+import { isPerfectDay, needsWakeTime } from '../day-rules.js';
 
 // Calendar navigation state (persists across re-renders)
 let _calYear = new Date().getFullYear();
@@ -40,7 +41,6 @@ function buildDay(rawDate, log) {
         sleep: log?.sleep || null,
         water: log?.water || 0,
         wake_time: log?.wake_time || '',
-        telas: log?.screen_time || 0,
         income_dia: log?.income_dia || 0,
         expense_dia: log?.expense_dia || 0,
         income_din: log?.income_din || 0,
@@ -88,7 +88,7 @@ export function renderPlanner() {
         else if (pct > 0 && pct <= 33) level = 1;
         else if (pct > 33 && pct <= 66) level = 2;
         else if (pct > 66) level = 3;
-        calendarData.push({ day: d, level, pct, isFuture: d > todayDate, isRestDay, rawDate: ds, hasLog });
+        calendarData.push({ day: d, level, isPerfect: isPerfectDay(log, ds), isFuture: d > todayDate, isRestDay, rawDate: ds, hasLog });
     }
 
     // History days (most recent first, only days with data)
@@ -146,7 +146,7 @@ export function renderPlanner() {
 
     // Calculate real metrics
     const logsArr = Object.values(monthLogs);
-    const perfectDays = Object.entries(monthLogs).filter(([ds, l]) => calcDayPct(l, ds) === 100 && !l.rest_day).length;
+    const perfectDays = Object.entries(monthLogs).filter(([ds, l]) => isPerfectDay(l, ds)).length;
 
     const monthlyTotals = logsArr.reduce((acc, log) => {
         acc.totalGastoDia += Number(log.expense_dia || 0);
@@ -323,6 +323,8 @@ function refreshDayPct(day) {
     day.pct = day.restDay ? 100 : (day.habits.length ? Math.round((done / day.habits.length) * 100) : 0);
 }
 
+const dayAsLog = (day) => ({ wake_time: day.wake_time, rest_day: day.restDay });
+
 // Aplica uma edição na cópia de trabalho e redesenha o modal
 function applyDayEdit(date, change) {
     const day = getEditableDay(date);
@@ -354,7 +356,8 @@ window.openDailyDetail = (date, isEditMode = false) => {
     const content = document.getElementById('day-detail-content');
 
     document.getElementById('lbl-day-title').innerText = displayDate;
-    document.getElementById('lbl-day-pct').innerText = day.restDay ? 'Dia de Descanso' : `${day.pct}% Concluído`;
+    document.getElementById('lbl-day-pct').innerText = day.restDay ? 'Dia de Descanso'
+        : `${day.pct}% Concluído${needsWakeTime(dayAsLog(day), rawDate) ? ' · falta a hora' : ''}`;
 
     const moodLabels = { nervoso:'Nervoso', feliz:'Feliz', produtivo:'Produtivo', normal:'Normal', ansioso:'Ansioso', cansado:'Cansado', triste:'Triste' };
     const moodClasses = {
@@ -615,6 +618,15 @@ window.setRestDayForDate = (date, isRestDay) => {
 };
 
 window.saveAndCloseDailyDetail = (date) => {
+    keepTypedValues(_editingDay);
+    if (needsWakeTime(dayAsLog(_editingDay), date)) {
+        const input = document.getElementById(DETAIL_INPUTS.wake_time);
+        input.parentElement.classList.add('ring-2', 'ring-amber-300');
+        input.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        window.showToast('Informe a hora que você acordou para concluir o dia.', 'error');
+        return;
+    }
+
     const amount = (field) => parseFloat(document.getElementById(DETAIL_INPUTS[field])?.value) || 0;
 
     DB.updateDay(date, {
@@ -630,6 +642,11 @@ window.saveAndCloseDailyDetail = (date) => {
 };
 
 window.closeDailyDetail = () => {
+    const log = _editingDay && DB.getDailyLog(_editingDay.rawDate);
+    if (_plannerStale && log && needsWakeTime(log, _editingDay.rawDate)) {
+        window.showToast('Rascunho salvo. Falta a hora que acordou para o dia contar.', 'info');
+    }
+
     const modal = document.getElementById('day-detail-modal');
     const overlay = document.getElementById('day-detail-overlay');
     const sheet = document.getElementById('day-detail-sheet');
