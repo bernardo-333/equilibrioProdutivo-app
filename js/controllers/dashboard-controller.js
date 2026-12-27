@@ -2,18 +2,9 @@ import { DB } from '../database.js';
 import { getDashboardHTML } from '../views/dashboard-view.js';
 import { escapeHtml, formatDateKey } from '../utils.js';
 import { calcBalances } from '../metrics.js';
-import { getSnapMessage } from '../snap-message.js';
-import { getActiveHabits, calcDayPct } from '../habits.js';
-
-function getMondayOnOrBefore(dateObj) {
-    const d = new Date(dateObj);
-    const dow = d.getDay(); // 0=Sun..6=Sat
-    const offset = dow === 0 ? -6 : -(dow - 1);
-    d.setDate(d.getDate() + offset);
-    d.setHours(0, 0, 0, 0);
-    return d;
-}
-
+import { getActiveHabits } from '../habits.js';
+import { needsWakeTime } from '../day-rules.js';
+import { initSnapCarousel, renderSnap } from './snap-controller.js';
 
 // Dia mostrado no Resumo e dia do check-in aberto. O check-in grava sempre no dia em que
 // foi aberto, mesmo que passe da meia-noite antes de fechar.
@@ -57,185 +48,21 @@ export function renderDashboard() {
         // Store globally for view/edit lookups
         window._libraryItems = libraryItems;
 
-        // Calculate completion metrics
-        const now = new Date();
-        const todayStr = formatDateKey(now);
-        _renderedDate = todayStr;
-        const ALL_HABITS = getActiveHabits();
-        let habitsCompleted = 0;
-        if (!todayLog.habits) todayLog.habits = {};
-        for (const habit of ALL_HABITS) {
-            if (todayLog.habits[habit.id]) habitsCompleted++;
-        }
-
-        const isRestDay = !!todayLog.rest_day;
-        const todayPct = calcDayPct(todayLog, todayStr);
-        const missing = ALL_HABITS.length - habitsCompleted;
-        const isAllDone = isRestDay || habitsCompleted === ALL_HABITS.length;
-
-        // Build weekly snap carousel from all weeks of current month (Mon-Fri)
-        const dayNames = ['D','S','T','Q','Q','S','S'];
+        _renderedDate = formatDateKey();
         const allLogs = DB.getAllDailyLogs();
-        const balances = calcBalances(allLogs);
-
-        const currentMonth = now.getMonth();
-        const currentYear = now.getFullYear();
-        const monthKey = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
-        const firstDayOfMonth = new Date(currentYear, currentMonth, 1);
-        const lastDayOfMonth = new Date(currentYear, currentMonth + 1, 0);
-
-        const snapWeeks = [];
-        let currentWeekIndex = 0;
-        let foundCurrentWeek = false;
-        let weekIndex = 0;
-        let weekStart = getMondayOnOrBefore(firstDayOfMonth);
-
-        while (weekStart <= lastDayOfMonth) {
-            const days = [];
-            let hasMonthDay = false;
-
-            for (let i = 0; i < 5; i++) {
-                const dayDate = new Date(weekStart);
-                dayDate.setDate(weekStart.getDate() + i);
-
-                const dayMonth = dayDate.getMonth();
-                const inCurrentMonth = dayMonth === currentMonth;
-                const ds = formatDateKey(dayDate);
-
-                if (inCurrentMonth) hasMonthDay = true;
-
-                const log = inCurrentMonth ? allLogs?.[ds] : null;
-                const pct = inCurrentMonth ? calcDayPct(log, ds) : 0;
-                const isRestDayLog = !!(log && log.rest_day);
-
-                const state = !inCurrentMonth
-                    ? 'outside'
-                    : ds === todayStr
-                        ? 'today'
-                        : (ds < todayStr ? 'past' : 'future');
-
-                days.push({
-                    day: dayNames[dayDate.getDay()],
-                    dayNumber: dayDate.getDate(),
-                    dateKey: ds,
-                    state,
-                    pct,
-                    isRestDay: isRestDayLog
-                });
-
-                if (ds === todayStr) {
-                    currentWeekIndex = weekIndex;
-                    foundCurrentWeek = true;
-                }
-            }
-
-            if (hasMonthDay) {
-                const firstInMonth = days.find(d => d.state !== 'outside');
-                const reversed = [...days].reverse();
-                const lastInMonth = reversed.find(d => d.state !== 'outside');
-                snapWeeks.push({
-                    index: weekIndex,
-                    label: `Semana ${weekIndex + 1}`,
-                    rangeLabel: firstInMonth && lastInMonth
-                        ? `${String(firstInMonth.dayNumber).padStart(2, '0')} - ${String(lastInMonth.dayNumber).padStart(2, '0')}`
-                        : '',
-                    days
-                });
-                weekIndex++;
-            }
-
-            weekStart.setDate(weekStart.getDate() + 7);
-        }
-
-        if (!foundCurrentWeek && snapWeeks.length > 0) {
-            const fallbackIndex = snapWeeks.findLastIndex(week =>
-                week.days.some(d => d.state !== 'outside' && d.dateKey <= todayStr)
-            );
-            currentWeekIndex = fallbackIndex >= 0 ? fallbackIndex : 0;
-        }
-
-        // Keep the week selected by the user while staying in the same month.
-        // If the month changed, reset to the dynamically detected current week.
-        let selectedWeekIndex = currentWeekIndex;
-        if (window._snapWeekMonthKey === monthKey && Number.isInteger(window._snapWeekIndex)) {
-            selectedWeekIndex = Math.max(0, Math.min(window._snapWeekIndex, snapWeeks.length - 1));
-        }
-        window._snapWeekMonthKey = monthKey;
-
-        const weekData = snapWeeks[selectedWeekIndex]?.days || [];
-
-        // Dynamic snap message
-        const perfectDaysCount = weekData.filter(d => d.pct === 100 && !d.isRestDay).length;
-        const todayIdx = weekData.findIndex(d => d.state === 'today');
-        const snapMessage = getSnapMessage({
-            perfectDays: perfectDaysCount,
-            isRestDay,
-            isMonday: now.getDay() === 1,
-            todayPct,
-            yesterday: todayIdx > 0 ? weekData[todayIdx - 1] : null
-        });
 
         const libraryState = captureLibraryState();
         // Generate the dynamic view UI
         root.innerHTML = getDashboardHTML({
             todayLog,
-            balances,
-            todayPct,
-            missing,
-            isAllDone,
-            weekData,
-            snapWeeks,
-            currentWeekIndex: selectedWeekIndex,
+            balances: calcBalances(allLogs),
+            snapHTML: renderSnap(allLogs),
             DEFAULT_HABITS: getActiveHabits(),
-            snapMessage,
             libraryItems
         });
         restoreLibraryState(libraryState);
 
-        const snapCarousel = document.getElementById('snap-weeks-carousel');
-        const currentSlide = snapCarousel?.querySelector(`[data-week-index="${selectedWeekIndex}"]`);
-        if (snapCarousel && currentSlide) {
-            requestAnimationFrame(() => {
-                snapCarousel.scrollTo({ left: currentSlide.offsetLeft, behavior: 'auto' });
-            });
-
-            const updateSnapWeekDots = () => {
-                const slides = Array.from(snapCarousel.querySelectorAll('[data-week-index]'));
-                const dots = Array.from(document.querySelectorAll('[data-week-dot]'));
-                if (!slides.length || !dots.length) return;
-
-                let activeIdx = 0;
-                let minDist = Number.POSITIVE_INFINITY;
-                for (const slide of slides) {
-                    const idx = Number(slide.getAttribute('data-week-index'));
-                    const dist = Math.abs(slide.offsetLeft - snapCarousel.scrollLeft);
-                    if (dist < minDist) {
-                        minDist = dist;
-                        activeIdx = idx;
-                    }
-                }
-
-                window._snapWeekIndex = activeIdx;
-
-                dots.forEach(dot => {
-                    const isActive = Number(dot.getAttribute('data-week-dot')) === activeIdx;
-                    dot.classList.toggle('bg-primary', isActive);
-                    dot.classList.toggle('accent-bg', isActive);
-                    dot.classList.toggle('bg-white/20', !isActive);
-                });
-            };
-
-            let rafId = null;
-            snapCarousel.addEventListener('scroll', () => {
-                if (rafId) return;
-                rafId = requestAnimationFrame(() => {
-                    updateSnapWeekDots();
-                    rafId = null;
-                });
-            }, { passive: true });
-
-            updateSnapWeekDots();
-        }
+        initSnapCarousel();
 
         // Ensure dynamic dom texts are synced
         recalculateProgress();
@@ -318,17 +145,40 @@ window.openCheckinModal = () => {
     });
 };
 
+// Sem a hora de acordar o dia não é concluído
+window.saveCheckin = () => {
+    const wake_time = document.getElementById('input-wake-time').value;
+    const rest_day = document.getElementById('rest-day-toggle-checkin').dataset.active === 'true';
+    if (needsWakeTime({ wake_time, rest_day }, getCheckinDate())) {
+        const section = document.getElementById('checkin-wake-section');
+        section.classList.add('ring-2', 'ring-amber-300');
+        section.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        window.showToast('Informe a hora que você acordou para concluir o dia.', 'error');
+        return;
+    }
+    window.closeCheckinModal();
+};
+
+// Fechar sem concluir guarda o que foi preenchido como rascunho
 window.closeCheckinModal = () => {
     const amount = (id) => parseFloat(document.getElementById(id)?.value) || 0;
-
-    DB.updateDay(getCheckinDate(), {
+    const date = getCheckinDate();
+    const form = {
         wake_time: document.getElementById('input-wake-time')?.value || '',
         rest_day: document.getElementById('rest-day-toggle-checkin')?.dataset.active === 'true',
         income_dia: amount('input-fluxo-dia-income'),
         expense_dia: amount('input-fluxo-dia-expense'),
         income_din: amount('input-fluxo-din-income'),
         expense_din: amount('input-fluxo-din-expense')
-    });
+    };
+
+    // Abrir e fechar sem preencher nada não cria um registro
+    if (DB.getDailyLog(date) || Object.values(form).some(Boolean)) {
+        DB.updateDay(date, form);
+        if (needsWakeTime(form, date)) {
+            window.showToast('Rascunho salvo. Falta a hora que acordou para o dia contar.', 'info');
+        }
+    }
 
     const el = document.getElementById('checkin-modal');
     const overlay = document.getElementById('checkin-modal-overlay');
@@ -824,68 +674,9 @@ window.toggleRestDay = (forceValue = null, silent = false) => {
 };
 
 function recalculateProgress() {
-    const todayLog = DB.getDayLog(getCheckinDate());
-    const ALL_HABITS = getActiveHabits();
-    let habitsCompleted = 0;
-
-    if (!todayLog.habits) todayLog.habits = {};
-    for (const habit of ALL_HABITS) {
-        if (todayLog.habits[habit.id]) {
-            habitsCompleted++;
-        }
-    }
-
-    const tota = ALL_HABITS.length;
-    const isRestDay = !!todayLog.rest_day;
-    const progressW = isRestDay ? 100 : (habitsCompleted / tota) * 100;
-    
-    const lblHabitCounter = document.getElementById('lbl-habit-counter');
-    if (lblHabitCounter) lblHabitCounter.innerText = isRestDay ? 'Descanso' : `${habitsCompleted}/${tota}`;
-    
-    const internalBar = document.getElementById('checkin-internal-bar');
-    if (internalBar) internalBar.style.width = `${progressW}%`;
-    
-    const pctText = document.getElementById('checkin-pct-text');
-    if (pctText) pctText.innerText = `${Math.round(progressW)}%`;
-    
-    const container = document.getElementById('checkin-container');
-
-    if (isRestDay || habitsCompleted === tota) {
-        if (container) {
-            container.classList.remove('border-transparent');
-            container.classList.add('border', 'border-primary/50', 'accent-border', 'shadow-[0_0_20px_var(--accent-color)]', 'accent-glow');
-        }
-    } else {
-        if (container) {
-            container.classList.add('border-transparent');
-            container.classList.remove('border', 'border-primary/50', 'accent-border', 'shadow-[0_0_20px_var(--accent-color)]', 'accent-glow');
-        }
-    }
-
-    // REACTIVE SNAP UPDATE: Update the "Today" ring in the background snap card
-    const snapCircle = document.getElementById('snap-ring-today-circle');
-    const snapText = document.getElementById('snap-ring-today-text');
-    const snapContainer = document.getElementById('snap-ring-today-container');
-
-    if (snapCircle && snapText && snapContainer) {
-        const pct = Math.round(progressW);
-        const circumference = 2 * Math.PI * 16;
-        const offset = circumference - (progressW / 100) * circumference;
-        
-        if (isRestDay) {
-            snapContainer.style.boxShadow = '0 0 15px rgba(251,191,36,0.45)';
-            snapContainer.querySelector('svg').innerHTML = `<circle cx="20" cy="20" r="16" fill="#fbbf24" stroke="transparent" />`;
-            snapText.innerHTML = `<span class="material-symbols-outlined text-black opacity-90" style="font-size: 20px; font-variation-settings: 'FILL' 1;">hotel</span>`;
-        } else if (pct === 100) {
-            // Perfect day!
-            snapContainer.style.boxShadow = '0 0 15px var(--accent-color)';
-            snapContainer.querySelector('svg').innerHTML = `<circle cx="20" cy="20" r="16" fill="var(--accent-color)" stroke="transparent" class="accent-bg" />`;
-            snapText.innerHTML = `<span class="material-symbols-outlined text-black opacity-90" style="font-size: 20px; font-variation-settings: 'FILL' 1;">local_fire_department</span>`;
-        } else {
-            // Partial progress
-            snapContainer.style.boxShadow = 'none';
-            snapCircle.style.strokeDashoffset = offset;
-            snapText.innerHTML = `<span class="text-[9px] font-extrabold tracking-tight text-on-surface-variant">${pct}%</span>`;
-        }
-    }
+    const log = DB.getDayLog(getCheckinDate());
+    const habits = getActiveHabits();
+    const done = habits.filter(h => log.habits?.[h.id]).length;
+    const counter = document.getElementById('lbl-habit-counter');
+    if (counter) counter.innerText = log.rest_day ? 'Descanso' : `${done}/${habits.length}`;
 }

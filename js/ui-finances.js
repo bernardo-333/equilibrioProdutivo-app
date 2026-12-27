@@ -289,7 +289,10 @@ function _populateDetailModal(type) {
 
 // ─── Public API (window functions) ───────────────────────────────────────────
 
+// Também é aberto pelo Resumo, antes de a aba Finanças ser desenhada
 window.openFinDetailModal = (type) => {
+    _cachedLogs = DB.getAllDailyLogs();
+    if (!document.getElementById('fin-modals-host')) _injectModals();
     _populateDetailModal(type);
     _openModal('fin-detail-modal');
 };

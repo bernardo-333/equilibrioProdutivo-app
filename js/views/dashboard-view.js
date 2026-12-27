@@ -1,12 +1,20 @@
 import { escapeHtml } from '../utils.js';
 
 export function getDashboardHTML({ 
-    todayLog, balances, todayPct, missing, isAllDone, weekData, snapWeeks = [], currentWeekIndex = 0, DEFAULT_HABITS, snapMessage, libraryItems 
+    todayLog, balances, snapHTML, DEFAULT_HABITS, libraryItems 
 }) {
     const formatCurrency = (value) => Number(value || 0).toLocaleString('pt-BR', {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2
     });
+
+    // Valores longos usam letra menor para nunca aparecerem cortados
+    const moneySize = (text) => (text.length > 10 ? 'text-[min(1rem,4.2vw)]' : text.length > 8 ? 'text-[min(1.25rem,5vw)]' : 'text-[min(1.5rem,6vw)]');
+    const moneyCard = (wallet, label, value, colors, labelColor) => `
+                    <button onclick="window.openFinDetailModal('${wallet}')" class="min-w-0 text-left rounded-3xl px-4 py-3.5 border ${colors} active:scale-95 transition-transform">
+                        <span class="text-xs font-bold ${labelColor} block">${label}</span>
+                        <span class="flex items-baseline gap-1 mt-0.5 h-8 leading-8 font-extrabold tracking-tight font-headline whitespace-nowrap"><span class="text-xs">R$</span><span data-money="${wallet}" class="${moneySize(formatCurrency(value))}">${formatCurrency(value)}</span></span>
+                    </button>`;
 
     const libThemes = [
         {
@@ -109,174 +117,14 @@ export function getDashboardHTML({
     const books = sortByStatus((libraryItems || []).filter(i => i.type === 'book'));
     const emptyCard = (label) => `<div class="min-w-[240px] bg-surface-container rounded-3xl p-5 border border-dashed border-white/10 flex items-center justify-center"><span class="text-sm text-on-surface-variant/30">Nenhum ${label} cadastrado</span></div>`;
 
-    // Helper for generating progress rings
-    const generateRing = (dayToken, dayNumber, state, percent, isRestDay = false) => {
-        if (state === 'outside') {
-            return `
-            <div class="flex flex-col items-center gap-1.5 flex-shrink-0 min-w-[40px] opacity-20">
-                <span class="text-[10px] font-bold text-on-surface-variant">${dayToken}</span>
-                <span class="text-[9px] text-on-surface-variant/60">${dayNumber}</span>
-                <div class="relative w-10 h-10 flex items-center justify-center">
-                    <svg class="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 40 40">
-                        <circle cx="20" cy="20" r="16" fill="transparent" stroke="currentColor" stroke-width="3" class="text-white/5" />
-                    </svg>
-                </div>
-            </div>`;
-        }
-
-        if (state === 'future') {
-            // Rule 1: Ghost Rings
-            return `
-            <div class="flex flex-col items-center gap-1.5 flex-shrink-0 min-w-[40px]">
-                <span class="text-[10px] font-bold text-on-surface-variant">${dayToken}</span>
-                <span class="text-[9px] text-on-surface-variant/70">${dayNumber}</span>
-                <div class="relative w-10 h-10 flex items-center justify-center">
-                    <svg class="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 40 40">
-                        <circle cx="20" cy="20" r="16" fill="transparent" stroke="currentColor" stroke-width="3" class="text-white/5" />
-                    </svg>
-                </div>
-            </div>`;
-        }
-
-        const c = 100.53; // 2 * pi * 16 (circumference)
-        const offset = c - (c * percent) / 100;
-        const isPerfect = percent === 100;
-
-        let innerContent = isRestDay
-            ? `<span class="material-symbols-outlined text-black opacity-90" style="font-size: 18px; font-variation-settings: 'FILL' 1;">hotel</span>`
-            : isPerfect 
-            ? `<span class="material-symbols-outlined text-black opacity-90" style="font-size: 20px; font-variation-settings: 'FILL' 1;">local_fire_department</span>`
-            : `<span class="text-[9px] font-extrabold tracking-tight text-on-surface-variant">${percent}%</span>`; 
-
-        const idCircle = state === 'today' ? 'id="snap-ring-today-circle"' : '';
-        const idText = state === 'today' ? 'id="snap-ring-today-text"' : '';
-
-        let circleHTML = '';
-        if (isRestDay) {
-            circleHTML = `<circle cx="20" cy="20" r="16" fill="#fbbf24" stroke="transparent" />`;
-        } else if (isPerfect) {
-            circleHTML = `<circle cx="20" cy="20" r="16" fill="var(--accent-color)" stroke="transparent" class="accent-bg" />`;
-        } else {
-            circleHTML = `
-                <circle cx="20" cy="20" r="16" fill="transparent" stroke="currentColor" stroke-width="3" class="text-white/10" />
-                <circle ${idCircle} cx="20" cy="20" r="16" fill="transparent" stroke="currentColor" stroke-width="3" 
-                        class="text-primary accent-text drop-shadow-[0_0_4px_currentColor]" 
-                        stroke-dasharray="${c}" stroke-dashoffset="${offset}" stroke-linecap="round" />
-            `;
-        }
-
-        const todayPulse = state === 'today' ? `<div class="absolute inset-0 rounded-full animate-[pulse_2s_cubic-bezier(0.4,0,0.6,1)_infinite] border border-primary/40 accent-border scale-125"></div>` : '';
-        const glowStyle = isRestDay
-            ? `style="box-shadow: 0 0 15px rgba(251,191,36,0.45);"`
-            : (isPerfect ? `style="box-shadow: 0 0 15px var(--accent-color);"` : '');
-
-        return `
-        <div class="flex flex-col items-center gap-1.5 flex-shrink-0 min-w-[40px]">
-            <span class="text-[10px] font-bold ${state === 'today' ? 'text-primary accent-text' : 'text-on-surface-variant'}">${dayToken}</span>
-            <span class="text-[9px] ${state === 'today' ? 'text-primary/90' : 'text-on-surface-variant/75'}">${dayNumber}</span>
-            <div class="relative w-10 h-10 flex items-center justify-center rounded-full" ${glowStyle} ${state === 'today' ? 'id="snap-ring-today-container"' : ''}>
-                ${todayPulse}
-                <svg class="absolute inset-0 w-full h-full -rotate-90" viewBox="0 0 40 40">
-                    ${circleHTML}
-                </svg>
-                <div class="z-10 flex items-center justify-center" ${idText}>${innerContent}</div>
-            </div>
-        </div>`;
-    };
-
-    const weeks = (snapWeeks && snapWeeks.length > 0)
-        ? snapWeeks
-        : [{ index: 0, label: 'Semana 1', rangeLabel: '', days: weekData || [] }];
-
-    const slideDots = weeks.map((w, idx) => {
-        const active = idx === currentWeekIndex;
-        return `<span data-week-dot="${idx}" class="w-1.5 h-1.5 rounded-full ${active ? 'bg-primary accent-bg' : 'bg-white/20'}"></span>`;
-    }).join('');
-
-    const weekSlides = weeks.map((week, idx) => {
-        const weekPerfect = week.days.filter(d => d.state !== 'outside' && d.pct === 100 && !d.isRestDay).length;
-        return `
-            <div data-week-index="${idx}" class="min-w-full shrink-0 snap-start">
-                <div class="flex items-center justify-between mb-4">
-                    <span class="text-[10px] font-bold tracking-widest uppercase text-on-surface-variant/60">${week.label}${week.rangeLabel ? ` • ${week.rangeLabel}` : ''}</span>
-                    <span class="text-[10px] font-extrabold text-primary accent-text">${weekPerfect} perfeitos</span>
-                </div>
-                <div class="flex flex-wrap justify-between gap-y-6 gap-x-2 w-full pb-2 px-1">
-                    ${week.days.map(d => generateRing(d.day, d.dayNumber, d.state, d.pct, d.isRestDay)).join('')}
-                </div>
-            </div>
-        `;
-    }).join('');
-
     return `
         <div class="space-y-8 pb-12">
-            <!-- Weekly Snap & Finance Block -->
-            <section class="space-y-6 pt-8 sm:pt-0 mt-2 sm:mt-0">
-                <!-- Weekly Snap Card -->
-                <div class="bg-surface-container-low rounded-3xl p-6 pt-7 relative overflow-hidden border border-white/6">
-                        <div class="absolute top-0 right-0 w-32 h-32 bg-cyan-400/10 blur-3xl -mr-16 -mt-16 opacity-20"></div>
-                        <div class="flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 mb-5">
-                            <div class="max-w-full">
-                                <span class="text-[10px] font-bold tracking-widest uppercase text-on-surface-variant mb-1 block font-headline">Snap Semanal</span>
-                                <p class="text-[var(--text-primary)] font-semibold tracking-tight leading-snug pr-1">${snapMessage}</p>
-                            </div>
-                            <div class="self-end sm:self-auto text-right shrink-0">
-                                <span class="text-[9px] font-bold uppercase tracking-widest text-on-surface-variant/50 block">Semanas no mês</span>
-                                <span class="text-[10px] font-extrabold text-primary accent-text">${weeks.length}</span>
-                            </div>
-                        </div>
-
-                        <div class="flex justify-center gap-1 mb-4">
-                            ${slideDots}
-                        </div>
-
-                        <div id="snap-weeks-carousel" class="flex overflow-x-auto hide-scrollbar snap-x snap-proximity gap-4 sm:gap-6" style="scrollbar-width:none;">
-                            ${weekSlides}
-                        </div>
+            <section class="space-y-3 pt-4 sm:pt-0">
+                <div class="grid grid-cols-2 gap-3">
+                    ${moneyCard('dia', 'Dia a Dia', balances.diaBalance, 'bg-amber-400/10 border-amber-300/25', 'text-amber-200')}
+                    ${moneyCard('din', 'Meu Dinheiro', balances.dinheiroBalance, 'bg-emerald-400/10 border-emerald-300/25', 'text-emerald-200')}
                 </div>
-
-                <!-- Finance Card -->
-                <div class="grid grid-cols-2 gap-4">
-                    <div class="bg-amber-400/5 rounded-3xl p-6 border border-amber-300/20 opacity-90">
-                        <span class="text-[10px] font-bold tracking-widest uppercase text-amber-200/80 block mb-2 font-headline">Dia a Dia</span>
-                        <div class="flex items-baseline gap-1">
-                            <span class="text-sm font-medium text-amber-200/70">R$</span>
-                            <span class="block w-full max-w-full truncate text-[clamp(1.1rem,4.8vw,1.85rem)] font-extrabold tracking-tighter text-[var(--text-primary)] font-headline" title="R$ ${formatCurrency(balances?.diaBalance)}">${formatCurrency(balances?.diaBalance)}</span>
-                        </div>
-                    </div>
-                    <div class="bg-emerald-400/10 rounded-3xl p-6 border border-emerald-300/25 opacity-90">
-                        <span class="text-[10px] font-bold tracking-widest uppercase text-emerald-200 block mb-2 font-headline">Meu Dinheiro</span>
-                        <div class="flex items-baseline gap-1">
-                            <span class="text-sm font-medium text-emerald-200/80">R$</span>
-                            <span class="block w-full max-w-full truncate text-[clamp(1.1rem,4.8vw,1.85rem)] font-extrabold tracking-tighter text-[var(--text-primary)] font-headline" title="R$ ${formatCurrency(balances?.dinheiroBalance)}">${formatCurrency(balances?.dinheiroBalance)}</span>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Check-in Trigger Block -->
-            <section>
-                <div class="bg-surface-container-highest rounded-[32px] overflow-hidden relative group transition-all duration-700 ${isAllDone ? 'border border-primary/50 accent-border shadow-[0_0_20px_var(--accent-color)] accent-glow' : 'border border-transparent'}" id="checkin-container" onclick="window.openCheckinModal()">
-                    <div class="p-6 flex items-center justify-between hover:bg-surface-highest transition-colors cursor-pointer active:scale-95 transition-transform duration-300">
-                        <div class="flex items-center gap-4">
-                            <div class="w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center">
-                                <span class="material-symbols-outlined text-primary accent-text" style="font-variation-settings: 'FILL' 1;">edit_document</span>
-                            </div>
-                            <div class="flex flex-col gap-1 w-32 sm:w-40">
-                                <h3 class="font-bold text-[16px] text-[var(--text-primary)] leading-tight">Check-in Diário</h3>
-                                <div class="flex items-center gap-2">
-                                    <div class="h-1.5 flex-1 bg-black/40 rounded-full overflow-hidden">
-                                        <div id="checkin-internal-bar" class="h-full bg-primary accent-bg transition-all duration-500 ease-out" style="width: ${todayPct}%"></div>
-                                    </div>
-                                    <span class="text-[10px] font-bold text-on-surface-variant" id="checkin-pct-text">${todayPct}%</span>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="flex items-center gap-2 bg-surface-highest px-4 py-2 rounded-full border border-white/5">
-                            <span class="text-[10px] font-bold text-[var(--text-primary)] tracking-widest uppercase">Abrir</span>
-                        </div>
-                    </div>
-                </div>
+                ${snapHTML}
             </section>
 
             <!-- Learning Section — Livros -->
@@ -327,6 +175,15 @@ export function getDashboardHTML({
                 <!-- Scrollable Form Area -->
                 <div class="flex-1 overflow-y-auto px-6 py-6 pb-28 space-y-10 hide-scrollbar" id="checkin-modal-scroll">
                     
+                    <!-- Hora que acordou (obrigatória) -->
+                    <section id="checkin-wake-section" class="bg-surface-container-highest rounded-3xl p-5 border border-white/5 focus-within:ring-2 focus-within:ring-primary/50">
+                        <label for="input-wake-time" class="flex items-center justify-between">
+                            <span class="text-sm font-bold">Hora que acordou</span>
+                            <span class="text-[11px] font-bold text-amber-200">Obrigatória</span>
+                        </label>
+                        <input id="input-wake-time" type="time" value="${todayLog.wake_time || ''}" class="w-full bg-transparent border-none text-3xl font-extrabold text-[var(--text-primary)] p-0 mt-2 focus:outline-none focus:ring-0 text-left font-headline" style="color-scheme: dark;">
+                    </section>
+
                     <!-- Qualitativos -->
                     <section class="space-y-4">
                         <h3 class="text-[11px] font-bold tracking-widest uppercase text-on-surface-variant/70 pl-2">Como você se sentiu?</h3>
@@ -374,13 +231,8 @@ export function getDashboardHTML({
 
                     <!-- Quantitativos e Horários -->
                     <section class="space-y-4">
-                        <h3 class="text-[11px] font-bold tracking-widest uppercase text-on-surface-variant/70 pl-2">Seu corpo e tempo</h3>
+                        <h3 class="text-[11px] font-bold tracking-widest uppercase text-on-surface-variant/70 pl-2">Seu corpo</h3>
                         <div class="grid grid-cols-2 gap-4">
-                            <!-- Hora que acordou -->
-                            <div class="col-span-2 bg-surface-container rounded-3xl p-4 border border-white/5 space-y-2 relative overflow-hidden group focus-within:ring-2 focus-within:ring-primary/50">
-                                <span class="text-xs font-bold text-on-surface-variant px-1">Hora que acordou</span>
-                                <input id="input-wake-time" type="time" value="${todayLog.wake_time || ''}" placeholder="00:00" class="w-full bg-transparent border-none text-2xl font-extrabold text-[var(--text-primary)] p-0 pl-1 focus:outline-none focus:ring-0 text-left font-headline" style="color-scheme: dark;">
-                            </div>
                             <!-- Água -->
                             <div class="col-span-2 bg-surface-container rounded-3xl p-5 border border-white/5 space-y-4 flex flex-col items-center justify-center">
                                 <span class="text-xs font-bold text-on-surface-variant uppercase tracking-widest text-center">Água Consumida (1 Gota = 1 Litro)</span>
@@ -477,7 +329,7 @@ export function getDashboardHTML({
                 
                 <!-- Fixed Footer Area -->
                 <div class="absolute bottom-0 left-0 w-full px-6 pt-10 pb-6 bg-gradient-to-t from-surface-container-low via-surface-container-low to-transparent" style="padding-bottom: env(safe-area-inset-bottom, 24px);">
-                    <button class="w-full h-16 rounded-[24px] bg-primary accent-bg text-black font-extrabold text-lg shadow-[0_10px_30px_rgba(var(--accent-color-rgb),0.3)] hover:scale-[1.02] active:scale-95 transition-transform" onclick="window.closeCheckinModal()">
+                    <button class="w-full h-16 rounded-[24px] bg-primary accent-bg text-black font-extrabold text-lg shadow-[0_10px_30px_rgba(var(--accent-color-rgb),0.3)] hover:scale-[1.02] active:scale-95 transition-transform" onclick="window.saveCheckin()">
                         Salvar e Concluir Diário
                     </button>
                 </div>

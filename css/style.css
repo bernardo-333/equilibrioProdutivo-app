@@ -180,6 +180,64 @@ h1, h2, h3, h4, .font-headline {
   background: rgba(127, 29, 29, 0.35);
 }
 
+/* Comemoração do dia perfeito */
+#celebration {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  animation: celebrationOut 0.4s ease 2.2s forwards;
+}
+
+#celebration i {
+  position: absolute;
+  top: -16px;
+  width: 8px;
+  height: 14px;
+  border-radius: 2px;
+  animation: confettiFall 1.8s ease-in forwards;
+}
+
+.celebration-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 24px 32px;
+  border-radius: 28px;
+  background: var(--accent-color);
+  color: var(--on-accent);
+  font-size: 14px;
+  animation: celebrationPop 0.4s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+
+.celebration-card strong {
+  font-family: 'Plus Jakarta Sans', sans-serif;
+  font-size: 24px;
+  font-weight: 800;
+}
+
+@keyframes confettiFall {
+  to { transform: translateY(110vh) rotate(540deg); }
+}
+
+@keyframes celebrationPop {
+  from { transform: scale(0.6); opacity: 0; }
+}
+
+@keyframes celebrationOut {
+  to { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #celebration i { display: none; }
+  .celebration-card { animation: none; }
+}
+
 @media (min-width: 1024px) {
   body {
     background:

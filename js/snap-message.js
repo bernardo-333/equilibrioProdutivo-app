@@ -1,10 +1,16 @@
-// Frase do Snap Semanal. `yesterday` é null quando ontem ficou fora da semana exibida.
-export function getSnapMessage({ perfectDays, isRestDay, isMonday, todayPct, yesterday }) {
-    if (perfectDays === 5) return 'Semana Lendária concluída! Descanse nos fins de semana.';
+import { missingForStreak } from './day-rules.js';
+
+const missing = (n) => (n === 1 ? 'Falta 1 hábito' : `Faltam ${n} hábitos`);
+
+// Frase do Snap: sempre o próximo passo do dia. `yesterdayPct` é null se ontem não contava.
+export function getSnapMessage({ isRestDay, isPerfect, needsWake, done, total, streak, streakDay, yesterdayPct }) {
     if (isRestDay) return 'Hoje é dia de descanso. Recuperar também é disciplina.';
-    if (isMonday && todayPct === 0) return 'Tela em branco. Vamos desenhar uma semana perfeita?';
-    if (yesterday?.isRestDay) return 'Ontem foi dia de descanso, mas hoje é foco total!';
-    if (todayPct === 0) return 'O dia está voando. Hora do primeiro check-in!';
-    if (yesterday && yesterday.pct < 100 && todayPct < 100) return `Ontem você chegou a ${yesterday.pct}%. Hoje dá para ir além!`;
-    return `${perfectDays} dias perfeitos. <span class="text-primary accent-text">Não quebre a sequência hoje!</span>`;
+    if (isPerfect) return 'Dia perfeito! Amanhã tem mais.';
+
+    const toStreak = missingForStreak(done, total);
+    if (needsWake && done > 0 && toStreak === 0) return 'Falta só a hora que você acordou para o dia contar.';
+    if (done === 0 && yesterdayPct !== null && yesterdayPct < 100) return `Ontem você chegou a ${yesterdayPct}%. Hoje dá para ir além!`;
+    if (done === 0) return 'Novo dia. Que tal começar pelo primeiro hábito?';
+    if (toStreak > 0 && streakDay) return `${missing(toStreak)} para ${streak > 0 ? 'manter' : 'começar'} a ofensiva.`;
+    return `${missing(total - done)} para o dia perfeito.`;
 }
