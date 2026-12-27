@@ -65,20 +65,12 @@
 :root {
   /* System Colors */
   --bg-color: #1E1E1E;
-  --surface-color: #2A2A2A;
-  --surface-highest: #333333;
   --text-primary: #ffffff;
-  --text-secondary: #adaaaa;
-  
-  /* Dynamic Accent Color (Fixed to Blue now) */
+
+  /* Valor inicial; setAccentColor (js/utils.js) aplica a cor do usuário */
   --accent-color: #3b82f6;
   --accent-color-rgb: 59, 130, 246;
-  --accent-container: #1d4ed8;
   --on-accent: #ffffff;
-  
-  --primary: #3b82f6;
-  --secondary-color: #ff6f7c;
-  --danger-color: #ff7351;
 }
 
 body {

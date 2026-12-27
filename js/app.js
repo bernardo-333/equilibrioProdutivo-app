@@ -5,6 +5,7 @@ import { renderPlanner } from './controllers/planner-controller.js';
 import { renderFinances } from './ui-finances.js';
 import { renderSettings } from './ui-settings.js';
 import { escapeHtml, setAccentColor } from './utils.js';
+import { setHabits } from './habits.js';
 
 function ensureToastHost() {
     let host = document.getElementById('app-toast-host');
@@ -113,19 +114,8 @@ class App {
     }
 }
 
-const DEFAULT_HABITS = [
-    { id: 'wakeup_early', name: 'Acordar cedo', icon: 'wb_sunny' },
-    { id: 'gym', name: 'Academia', icon: 'fitness_center' },
-    { id: 'breakfast', name: 'Café da manhã', icon: 'coffee' },
-    { id: 'lunch', name: 'Almoço', icon: 'restaurant' },
-    { id: 'study_dio', name: 'Estudos DIO', icon: 'school' },
-    { id: 'reading', name: 'Leitura', icon: 'menu_book' },
-    { id: 'dinner', name: 'Janta', icon: 'restaurant_menu' },
-    { id: 'fill_notion', name: 'Preencher Notion', icon: 'edit_note' }
-];
-
 function applyUserSettings() {
-    window.APP_HABITS = DB.getHabits() || structuredClone(DEFAULT_HABITS);
+    setHabits(DB.getHabits());
     setAccentColor(DB.getSettings().accent_color || '#72fe8f');
 }
 

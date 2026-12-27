@@ -1,3 +1,5 @@
+import { formatDateKey } from './utils.js';
+
 // Camada de dados. Um único listener mantém em memória a cópia mais recente dos dados
 // do usuário; as leituras saem dela, sem rede. O SDK aplica cada gravação nessa cópia
 // na hora e a desfaz sozinho se o servidor recusar, então a interface não precisa esperar.
@@ -36,15 +38,6 @@ function getLocalDb() {
     return JSON.parse(JSON.stringify(initialState));
   }
 }
-
-const formatDateKeyLocal = (dateObj = new Date()) => {
-  const y = dateObj.getFullYear();
-  const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-  const d = String(dateObj.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
-
-const getTodayStr = () => formatDateKeyLocal(new Date());
 
 const BLANK_LOG = { habits: {}, mood: null, sleep: null, water: 0, screen_time: 0, rest_day: false };
 
@@ -115,16 +108,16 @@ export function createDB(getDatabase) {
     getDailyLog: (dateStr) => read(`daily_logs/${dateStr}`),
     // Como getDailyLog, mas com valores padrão quando o dia ainda não tem registro
     getDayLog: (dateStr) => ({ ...BLANK_LOG, habits: {}, ...DB.getDailyLog(dateStr) }),
-    getTodayLog: () => DB.getDayLog(getTodayStr()),
+    getTodayLog: () => DB.getDayLog(formatDateKey()),
     getAllDailyLogs: () => read('daily_logs') || {},
     getMonthlyLogs: (yearMonth) => Object.fromEntries(
       Object.entries(DB.getAllDailyLogs()).filter(([date]) => date.startsWith(yearMonth))
     ),
 
     // Usa update para não sobrescrever os outros campos do dia
-    updateHabit: (habitId, isCompleted, date = getTodayStr()) =>
+    updateHabit: (habitId, isCompleted, date = formatDateKey()) =>
       update(`daily_logs/${date}/habits`, { [habitId]: isCompleted }),
-    updateDailyMetrics: (metric, value, date = getTodayStr()) =>
+    updateDailyMetrics: (metric, value, date = formatDateKey()) =>
       update(`daily_logs/${date}`, { [metric]: value }),
     updateDay: (date, fields) => update(`daily_logs/${date}`, fields),
 

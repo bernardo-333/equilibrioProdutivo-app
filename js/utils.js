@@ -11,3 +11,10 @@ export function setAccentColor(hex) {
     style.setProperty('--accent-color', hex);
     style.setProperty('--accent-color-rgb', channels.join(', '));
 }
+
+// Data local no formato das chaves do banco: AAAA-MM-DD
+export function formatDateKey(date = new Date()) {
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
+}

@@ -11,3 +11,11 @@ function averageLevel(values, levels) {
 
 export const averageSleep = (logs) => averageLevel(logs.map(l => l.sleep), SLEEP_LEVELS);
 export const averageMood = (logs) => averageLevel(logs.map(l => l.mood), MOOD_LEVELS);
+
+// Saldo acumulado de cada carteira, somando todos os dias
+export function calcBalances(allLogs) {
+    const logs = Object.values(allLogs || {});
+    const balance = (wallet) => logs.reduce((sum, log) =>
+        sum + Number(log[`income_${wallet}`] || 0) - Number(log[`expense_${wallet}`] || 0), 0);
+    return { diaBalance: balance('dia'), dinheiroBalance: balance('din') };
+}

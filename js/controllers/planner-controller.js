@@ -2,6 +2,7 @@ import { DB } from '../database.js';
 import { getPlannerHTML, getDiaryTableRow } from '../views/planner-view.js';
 import { averageMood, averageSleep } from '../metrics.js';
 import { escapeHtml } from '../utils.js';
+import { getActiveHabits, getHabitsForDate, calcDayPct } from '../habits.js';
 
 // Calendar navigation state (persists across re-renders)
 let _calYear = new Date().getFullYear();
@@ -25,33 +26,8 @@ window.nextCalMonth = () => {
     }
 };
 
-const HABITS_FALLBACK = [
-    { id: 'wakeup_early', name: 'Acordar cedo' },
-    { id: 'gym', name: 'Academia' },
-    { id: 'breakfast', name: 'Café da manhã' },
-    { id: 'lunch', name: 'Almoço' },
-    { id: 'study_dio', name: 'Estudos DIO' },
-    { id: 'reading', name: 'Leitura' },
-    { id: 'dinner', name: 'Janta' },
-    { id: 'fill_notion', name: 'Preencher Notion' }
-];
-const getHabits = () => window.APP_HABITS || HABITS_FALLBACK;
-const getActiveHabits = () => getHabits().filter(h => !h.deletedAt);
-const getHabitsForDate = (dateStr) => getHabits().filter(h => (!h.createdAt || h.createdAt <= dateStr) && (!h.deletedAt || dateStr < h.deletedAt));
 const MONTH_NAMES_FULL = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const MONTH_NAMES_SHORT = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
-
-
-function calcDayPct(log, dateStr) {
-    if (!log) return 0;
-    if (log.rest_day) return 100;
-    const HABITS = getHabitsForDate(dateStr);
-    if (!HABITS.length) return 0;
-    let c = 0;
-    const habits = log.habits || {};
-    for (const h of HABITS) { if (habits[h.id]) c++; }
-    return Math.round((c / HABITS.length) * 100);
-}
 
 // Converte um registro do banco (ou a ausência dele) no formato usado pela interface
 function buildDay(rawDate, log) {

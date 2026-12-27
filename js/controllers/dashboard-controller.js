@@ -1,55 +1,8 @@
 import { DB } from '../database.js';
 import { getDashboardHTML } from '../views/dashboard-view.js';
-import { escapeHtml } from '../utils.js';
-
-// Habits come from window.APP_HABITS (loaded in app.js from Firebase)
-// Fallback for first render before auth completes
-const ALL_HABITS_FALLBACK = [
-    { id: 'wakeup_early', name: 'Acordar cedo', icon: 'wb_sunny' },
-    { id: 'gym', name: 'Academia', icon: 'fitness_center' },
-    { id: 'breakfast', name: 'Café da manhã', icon: 'coffee' },
-    { id: 'lunch', name: 'Almoço', icon: 'restaurant' },
-    { id: 'study_dio', name: 'Estudos DIO', icon: 'school' },
-    { id: 'reading', name: 'Leitura', icon: 'menu_book' },
-    { id: 'dinner', name: 'Janta', icon: 'restaurant_menu' },
-    { id: 'fill_notion', name: 'Preencher Notion', icon: 'edit_note' }
-];
-const getAllHabits = () => window.APP_HABITS || ALL_HABITS_FALLBACK;
-const getActiveHabits = () => getAllHabits().filter(h => !h.deletedAt);
-const getHabitsForDate = (dateStr) => getAllHabits().filter(h => (!h.createdAt || h.createdAt <= dateStr) && (!h.deletedAt || dateStr < h.deletedAt));
-
-function getDashboardBalances(allLogs, todayStr) {
-    const logs = Object.values(allLogs || {});
-    const diaBalance = logs.reduce((sum, log) => {
-        return sum + Number(log.income_dia || 0) - Number(log.expense_dia || 0);
-    }, 0);
-    const dinheiroBalance = logs.reduce((sum, log) => {
-        return sum + Number(log.income_din || 0) - Number(log.expense_din || 0);
-    }, 0);
-
-    return { diaBalance, dinheiroBalance };
-}
-
-function calcDayPctFromLog(log, dateStr) {
-    if (!log) return 0;
-    if (log.rest_day) return 100;
-
-    const ALL_HABITS = getHabitsForDate(dateStr);
-    if (!ALL_HABITS.length) return 0;
-    let habitsCompleted = 0;
-    const habits = log.habits || {};
-    for (const habit of ALL_HABITS) {
-        if (habits[habit.id]) habitsCompleted++;
-    }
-    return Math.round((habitsCompleted / ALL_HABITS.length) * 100);
-}
-
-function formatDateKeyLocal(dateObj = new Date()) {
-    const y = dateObj.getFullYear();
-    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
-    const d = String(dateObj.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-}
+import { escapeHtml, formatDateKey } from '../utils.js';
+import { calcBalances } from '../metrics.js';
+import { getActiveHabits, calcDayPct } from '../habits.js';
 
 function getMondayOnOrBefore(dateObj) {
     const d = new Date(dateObj);
@@ -65,7 +18,7 @@ function getMondayOnOrBefore(dateObj) {
 // foi aberto, mesmo que passe da meia-noite antes de fechar.
 let _renderedDate = null;
 let _checkinDate = null;
-const getCheckinDate = () => _checkinDate || formatDateKeyLocal(new Date());
+const getCheckinDate = () => _checkinDate || formatDateKey(new Date());
 
 export function renderDashboard() {
     const root = document.getElementById('dashboard-root');
@@ -78,7 +31,7 @@ export function renderDashboard() {
 
         // Calculate completion metrics
         const now = new Date();
-        const todayStr = formatDateKeyLocal(now);
+        const todayStr = formatDateKey(now);
         _renderedDate = todayStr;
         const ALL_HABITS = getActiveHabits();
         let habitsCompleted = 0;
@@ -88,14 +41,14 @@ export function renderDashboard() {
         }
 
         const isRestDay = !!todayLog.rest_day;
-        const todayPct = calcDayPctFromLog(todayLog, todayStr);
+        const todayPct = calcDayPct(todayLog, todayStr);
         const missing = ALL_HABITS.length - habitsCompleted;
         const isAllDone = isRestDay || habitsCompleted === ALL_HABITS.length;
 
         // Build weekly snap carousel from all weeks of current month (Mon-Fri)
         const dayNames = ['D','S','T','Q','Q','S','S'];
         const allLogs = DB.getAllDailyLogs();
-        const balances = getDashboardBalances(allLogs, todayStr);
+        const balances = calcBalances(allLogs);
 
         const currentMonth = now.getMonth();
         const currentYear = now.getFullYear();
@@ -119,12 +72,12 @@ export function renderDashboard() {
 
                 const dayMonth = dayDate.getMonth();
                 const inCurrentMonth = dayMonth === currentMonth;
-                const ds = formatDateKeyLocal(dayDate);
+                const ds = formatDateKey(dayDate);
 
                 if (inCurrentMonth) hasMonthDay = true;
 
                 const log = inCurrentMonth ? allLogs?.[ds] : null;
-                const pct = inCurrentMonth ? calcDayPctFromLog(log, ds) : 0;
+                const pct = inCurrentMonth ? calcDayPct(log, ds) : 0;
                 const isRestDayLog = !!(log && log.rest_day);
 
                 const state = !inCurrentMonth
@@ -272,7 +225,7 @@ export function renderDashboard() {
 
 window.openCheckinModal = () => {
     // App aberto desde ontem: o formulário na tela ainda tem os valores do dia anterior
-    const today = formatDateKeyLocal(new Date());
+    const today = formatDateKey(new Date());
     if (_renderedDate !== today) renderDashboard();
     _checkinDate = today;
 
