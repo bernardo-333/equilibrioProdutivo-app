@@ -70,7 +70,7 @@
   /* Valor inicial; setAccentColor (js/utils.js) aplica a cor do usuário */
   --accent-color: #3b82f6;
   --accent-color-rgb: 59, 130, 246;
-  --on-accent: #ffffff;
+  --on-accent: #000000; /* legível nas quatro cores de destaque */
 }
 
 body {

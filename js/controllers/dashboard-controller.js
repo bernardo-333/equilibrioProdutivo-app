@@ -2,6 +2,7 @@ import { DB } from '../database.js';
 import { getDashboardHTML } from '../views/dashboard-view.js';
 import { escapeHtml, formatDateKey } from '../utils.js';
 import { calcBalances } from '../metrics.js';
+import { getSnapMessage } from '../snap-message.js';
 import { getActiveHabits, calcDayPct } from '../habits.js';
 
 function getMondayOnOrBefore(dateObj) {
@@ -19,6 +20,33 @@ function getMondayOnOrBefore(dateObj) {
 let _renderedDate = null;
 let _checkinDate = null;
 const getCheckinDate = () => _checkinDate || formatDateKey(new Date());
+
+// A Biblioteca fica dentro do Resumo e some ao redesenhar. Guarda o que estava aberto
+// e a rolagem para que atualizar uma obra não tire o usuário do lugar.
+let _libraryFilter = null; // filtro da janela aberta, ou null se fechada
+const LIBRARY_CAROUSELS = ['books-carousel', 'courses-carousel'];
+
+function captureLibraryState() {
+    return {
+        listScroll: document.getElementById('library-modal-list')?.scrollTop || 0,
+        doneOpen: document.getElementById('lib-done-section')?.classList.contains('hidden') === false,
+        carousels: LIBRARY_CAROUSELS.map(id => document.getElementById(id)?.scrollLeft || 0)
+    };
+}
+
+function restoreLibraryState({ listScroll, doneOpen, carousels }) {
+    LIBRARY_CAROUSELS.forEach((id, i) => { document.getElementById(id).scrollLeft = carousels[i]; });
+    if (!_libraryFilter) return;
+
+    // Sem animação: a janela já estava na tela
+    const modal = document.getElementById('library-modal');
+    modal.classList.replace('hidden', 'flex');
+    document.getElementById('library-modal-overlay').classList.remove('opacity-0');
+    document.getElementById('library-modal-sheet').classList.remove('translate-y-full');
+    window.filterLibrary(_libraryFilter);
+    if (doneOpen) window.toggleLibDoneSection();
+    document.getElementById('library-modal-list').scrollTop = listScroll;
+}
 
 export function renderDashboard() {
     const root = document.getElementById('dashboard-root');
@@ -138,23 +166,16 @@ export function renderDashboard() {
 
         // Dynamic snap message
         const perfectDaysCount = weekData.filter(d => d.pct === 100 && !d.isRestDay).length;
-        const isMonday = now.getDay() === 1;
         const todayIdx = weekData.findIndex(d => d.state === 'today');
-        
-        let snapMessage = `${perfectDaysCount} dias perfeitos. <span class="text-primary accent-text">Não quebre a sequência hoje!</span>`;
-        if (isRestDay) {
-            snapMessage = "Hoje é dia de descanso. Recuperar também é disciplina.";
-        }
-        
-        if (perfectDaysCount === 5) {
-            snapMessage = "Semana Lendária concluída! Descanse nos fins de semana.";
-        } else if (isMonday && todayPct === 0) {
-            snapMessage = "Tela em branco. Vamos desenhar uma semana perfeita?";
-        } else if (todayIdx > 0 && weekData[todayIdx - 1].pct < 100) {
-            snapMessage = "Ontem foi dia de descanso, mas hoje é foco total!";
-        } else if (todayPct === 0) {
-            snapMessage = "O dia está voando. Hora do primeiro check-in!";
-        }
+        const snapMessage = getSnapMessage({
+            perfectDays: perfectDaysCount,
+            isRestDay,
+            isMonday: now.getDay() === 1,
+            todayPct,
+            yesterday: todayIdx > 0 ? weekData[todayIdx - 1] : null
+        });
+
+        const libraryState = captureLibraryState();
         // Generate the dynamic view UI
         root.innerHTML = getDashboardHTML({
             todayLog,
@@ -169,6 +190,7 @@ export function renderDashboard() {
             snapMessage,
             libraryItems
         });
+        restoreLibraryState(libraryState);
 
         const snapCarousel = document.getElementById('snap-weeks-carousel');
         const currentSlide = snapCarousel?.querySelector(`[data-week-index="${selectedWeekIndex}"]`);
@@ -443,6 +465,7 @@ window.openLibraryModal = (initialFilter) => {
 };
 
 window.closeLibraryModal = () => {
+    _libraryFilter = null;
     const el = document.getElementById('library-modal');
     const overlay = document.getElementById('library-modal-overlay');
     const sheet = document.getElementById('library-modal-sheet');
@@ -456,6 +479,7 @@ window.closeLibraryModal = () => {
 };
 
 window.filterLibrary = (filter) => {
+    _libraryFilter = filter;
     // Update tab buttons
     document.querySelectorAll('.lib-filter-btn').forEach(btn => {
         btn.classList.remove('bg-primary/20', 'text-primary', 'border', 'border-primary/30');
