@@ -189,6 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const appContainer = document.getElementById('app-container');
     const mainHeader = document.getElementById('main-header');
     const bottomNav = document.getElementById('bottom-nav');
+    let splashTimer = null;
 
     btnGoogle.addEventListener('click', async () => {
         try {
@@ -226,30 +227,26 @@ document.addEventListener('DOMContentLoaded', () => {
                 document.documentElement.style.setProperty('--accent-color', settings.accent_color);
             }
 
-            // Hide auth screen, show app UI
+            // Mostra o app já renderizado enquanto a splash some por cima
+            appContainer.classList.remove('opacity-0', 'pointer-events-none');
+            mainHeader.classList.remove('opacity-0', 'pointer-events-none');
+            bottomNav.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-full');
+            document.body.classList.remove('overflow-hidden');
+
+            if (!window.app) {
+                window.app = new App(user);
+            } else {
+                window.app.renderTab(window.app.currentTab);
+            }
+
             authScreen.classList.add('opacity-0', 'pointer-events-none');
-            setTimeout(() => {
-                authScreen.classList.add('hidden');
-
-                // Show Main App
-                appContainer.classList.remove('opacity-0', 'pointer-events-none');
-                mainHeader.classList.remove('opacity-0', 'pointer-events-none');
-
-                bottomNav.classList.remove('opacity-0', 'pointer-events-none', 'translate-y-full');
-                document.body.classList.remove('overflow-hidden');
-
-                if (!window.app) {
-                    window.app = new App(user);
-                } else {
-                    window.app.renderTab(window.app.currentTab);
-                }
-
-            }, 500);
+            splashTimer = setTimeout(() => authScreen.classList.add('hidden'), 500);
 
         } else {
             // Not logged in
             
             // Show auth blocks
+            clearTimeout(splashTimer);
             authScreen.classList.remove('hidden', 'opacity-0', 'pointer-events-none');
             authLoading.classList.add('hidden');
             authLoginBox.classList.remove('hidden');

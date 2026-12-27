@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "optimize-images": "node scripts/optimize-images.js"
+    "optimize-images": "node scripts/optimize-images.js",
+    "update-icons": "node scripts/update-icons.js"
   },
   "devDependencies": {
     "@tailwindcss/container-queries": "^0.1.0",
