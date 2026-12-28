@@ -17,7 +17,8 @@ let reopenWeek = null;    // semana a reabrir depois de informar a hora
 let pendingHabit = null;   // hábito tocado antes de informar a hora de acordar
 
 const today = () => formatDateKey();
-const renderHome = () => window.app?.renderTab('tab-dashboard');
+// Estas janelas também abrem a partir da tela do mês
+const renderCurrent = () => window.app?.renderTab(window.app.currentTab);
 
 function describeDay(date, log) {
     return {
@@ -133,7 +134,7 @@ window.quickHabit = (habitId, weekToReopen = null) => {
         return;
     }
     DB.updateHabit(habitId, true, today());
-    renderHome();
+    renderCurrent();
     if (weekToReopen) window.openWeekSummary(weekToReopen);
 };
 
@@ -154,7 +155,7 @@ window.saveWakePrompt = () => {
     if (pendingHabit) DB.updateHabit(pendingHabit, true, today());
     pendingHabit = null;
     closeSheet();
-    renderHome();
+    renderCurrent();
     if (reopenWeek) window.openWeekSummary(reopenWeek);
     reopenWeek = null;
 };
@@ -192,11 +193,4 @@ window.openDaySummary = (date, fromWeek = false) => {
 
 window.showWakePoint = (label, time) => {
     document.getElementById('wake-readout').innerHTML = `${label}: <strong class="text-white">${time}</strong>`;
-};
-
-window.editDay = (date) => {
-    closeSheet();
-    if (date === today()) return window.openCheckinModal();
-    window.app.selectTab('tab-planner');
-    window.openDailyDetail(date, true);
 };

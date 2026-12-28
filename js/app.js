@@ -5,6 +5,7 @@ import { renderPlanner } from './controllers/planner-controller.js';
 import { renderFinances } from './ui-finances.js';
 import { renderSettings } from './ui-settings.js';
 import { escapeHtml, formatDateKey, setAccentColor } from './utils.js';
+import { isSheetOpen } from './sheet.js';
 import { setHabits } from './habits.js';
 import { setWakeRuleStart } from './day-rules.js';
 
@@ -127,7 +128,7 @@ function applyUserSettings() {
 DB.onWriteError = () => {
     applyUserSettings();
     window.showToast('Não foi possível salvar. A alteração foi desfeita.', 'error');
-    const modalOpen = [...document.querySelectorAll('[id$="-modal"]')].some(m => !m.classList.contains('hidden'));
+    const modalOpen = isSheetOpen() || [...document.querySelectorAll('[id$="-modal"]')].some(m => !m.classList.contains('hidden'));
     if (!modalOpen) window.app?.renderTab(window.app.currentTab);
 };
 

@@ -88,7 +88,7 @@ test('trocar a cor não apaga os hábitos', async () => {
 test('ler o dia de hoje não grava um registro vazio', async () => {
   const { db } = await start(sample);
   const before = Object.keys(db.getAllDailyLogs());
-  assert.equal(db.getTodayLog().water, 0);
+  assert.equal(db.getDayLog('2026-01-01').water, 0);
   assert.deepEqual(Object.keys(db.getAllDailyLogs()), before);
 });
 

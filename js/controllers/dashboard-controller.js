@@ -1,16 +1,9 @@
 import { DB } from '../database.js';
 import { getDashboardHTML } from '../views/dashboard-view.js';
-import { escapeHtml, formatDateKey } from '../utils.js';
+import { escapeHtml } from '../utils.js';
 import { calcBalances } from '../metrics.js';
-import { getActiveHabits } from '../habits.js';
-import { needsWakeTime } from '../day-rules.js';
+import './day-form-controller.js';
 import { initSnapCarousel, renderSnap } from './snap-controller.js';
-
-// Dia mostrado no Resumo e dia do check-in aberto. O check-in grava sempre no dia em que
-// foi aberto, mesmo que passe da meia-noite antes de fechar.
-let _renderedDate = null;
-let _checkinDate = null;
-const getCheckinDate = () => _checkinDate || formatDateKey(new Date());
 
 // A Biblioteca fica dentro do Resumo e some ao redesenhar. Guarda o que estava aberto
 // e a rolagem para que atualizar uma obra não tire o usuário do lugar.
@@ -42,160 +35,28 @@ function restoreLibraryState({ listScroll, doneOpen, carousels }) {
 export function renderDashboard() {
     const root = document.getElementById('dashboard-root');
     try {
-        const todayLog = DB.getTodayLog();
         const libraryItems = DB.getLibrary();
 
         // Store globally for view/edit lookups
         window._libraryItems = libraryItems;
 
-        _renderedDate = formatDateKey();
         const allLogs = DB.getAllDailyLogs();
 
         const libraryState = captureLibraryState();
         // Generate the dynamic view UI
         root.innerHTML = getDashboardHTML({
-            todayLog,
             balances: calcBalances(allLogs),
             snapHTML: renderSnap(allLogs),
-            DEFAULT_HABITS: getActiveHabits(),
             libraryItems
         });
         restoreLibraryState(libraryState);
 
         initSnapCarousel();
-
-        // Ensure dynamic dom texts are synced
-        recalculateProgress();
     } catch (e) {
         console.error(e);
         root.innerHTML = `<div style="color:red; padding:20px; word-break:break-all;"><h3>Erro no Dashboard:</h3><pre>${e.message}\n${e.stack}</pre></div>`;
     }
 }
-
-window.openCheckinModal = () => {
-    // App aberto desde ontem: o formulário na tela ainda tem os valores do dia anterior
-    const today = formatDateKey(new Date());
-    if (_renderedDate !== today) renderDashboard();
-    _checkinDate = today;
-
-    const el = document.getElementById('checkin-modal');
-    const overlay = document.getElementById('checkin-modal-overlay');
-    const sheet = document.getElementById('checkin-modal-sheet');
-
-    // Display modal container
-    el.classList.remove('hidden');
-    el.classList.add('flex');
-    
-    // Set dynamic Date string in header
-    const dt = new Date();
-    const lblDate = document.getElementById('lbl-checkin-date');
-    const lblDay = document.getElementById('lbl-checkin-day');
-    if (lblDate) lblDate.textContent = dt.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.','').toUpperCase();
-    if (lblDay) lblDay.textContent = dt.toLocaleDateString('pt-BR', { weekday: 'long' });
-
-    // Pre-select saved mood/sleep/water/wake_time
-    const todayLog = DB.getTodayLog();
-
-    // Mood chips
-    const moodMap = { nervoso: 'Nervoso', feliz: 'Feliz', produtivo: 'Produtivo', normal: 'Normal', ansioso: 'Ansioso', cansado: 'Cansado', triste: 'Triste' };
-    if (todayLog.mood) {
-        const label = moodMap[todayLog.mood];
-        document.querySelectorAll('.mood-btn').forEach(btn => {
-            if (btn.textContent.trim() === label) window.selectChip(btn, 'mood-btn', true);
-        });
-    }
-
-    // Sleep chips
-    const sleepMap = { perfeito: 'Perfeito', muito_bom: 'Muito bom', bom: 'Bom', mais_ou_menos: 'Mais ou menos', ruim: 'Ruim' };
-    if (todayLog.sleep) {
-        const label = sleepMap[todayLog.sleep];
-        document.querySelectorAll('.sleep-btn').forEach(btn => {
-            if (btn.textContent.trim() === label) window.selectChip(btn, 'sleep-btn', true);
-        });
-    }
-
-    // Water drops
-    const savedWater = todayLog.water || 0;
-    if (savedWater > 0) {
-        for (let i = 1; i <= 5; i++) {
-            const drop = document.getElementById(`water-drop-${i}`);
-            if (drop) {
-                if (i <= savedWater) {
-                    drop.classList.remove('grayscale', 'opacity-30');
-                    drop.classList.add('drop-shadow-[0_0_15px_rgba(34,211,238,0.6)]', 'filter-none');
-                } else {
-                    drop.classList.add('grayscale', 'opacity-30');
-                    drop.classList.remove('drop-shadow-[0_0_15px_rgba(34,211,238,0.6)]', 'filter-none');
-                }
-            }
-        }
-    }
-
-    // Time inputs
-    const wakeTimeInput = document.getElementById('input-wake-time');
-    if (wakeTimeInput) wakeTimeInput.value = todayLog.wake_time || '';
-
-    // Rest day toggle
-    window.toggleRestDay(!!todayLog.rest_day, true);
-    
-    // Trigger animations smooth slide up
-    requestAnimationFrame(() => {
-        overlay.classList.remove('opacity-0');
-        sheet.classList.remove('translate-y-full');
-    });
-};
-
-// Sem a hora de acordar o dia não é concluído
-window.saveCheckin = () => {
-    const wake_time = document.getElementById('input-wake-time').value;
-    const rest_day = document.getElementById('rest-day-toggle-checkin').dataset.active === 'true';
-    if (needsWakeTime({ wake_time, rest_day }, getCheckinDate())) {
-        const section = document.getElementById('checkin-wake-section');
-        section.classList.add('ring-2', 'ring-amber-300');
-        section.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        window.showToast('Informe a hora que você acordou para concluir o dia.', 'error');
-        return;
-    }
-    window.closeCheckinModal();
-};
-
-// Fechar sem concluir guarda o que foi preenchido como rascunho
-window.closeCheckinModal = () => {
-    const amount = (id) => parseFloat(document.getElementById(id)?.value) || 0;
-    const date = getCheckinDate();
-    const form = {
-        wake_time: document.getElementById('input-wake-time')?.value || '',
-        rest_day: document.getElementById('rest-day-toggle-checkin')?.dataset.active === 'true',
-        income_dia: amount('input-fluxo-dia-income'),
-        expense_dia: amount('input-fluxo-dia-expense'),
-        income_din: amount('input-fluxo-din-income'),
-        expense_din: amount('input-fluxo-din-expense')
-    };
-
-    // Abrir e fechar sem preencher nada não cria um registro
-    if (DB.getDailyLog(date) || Object.values(form).some(Boolean)) {
-        DB.updateDay(date, form);
-        if (needsWakeTime(form, date)) {
-            window.showToast('Rascunho salvo. Falta a hora que acordou para o dia contar.', 'info');
-        }
-    }
-
-    const el = document.getElementById('checkin-modal');
-    const overlay = document.getElementById('checkin-modal-overlay');
-    const sheet = document.getElementById('checkin-modal-sheet');
-
-    // Trigger animations smoothly slide down
-    overlay.classList.add('opacity-0');
-    sheet.classList.add('translate-y-full');
-    
-    // Wait for the transition to finish to hide elements and refresh data globally
-    setTimeout(() => {
-        el.classList.add('hidden');
-        el.classList.remove('flex');
-        _checkinDate = null;
-        renderDashboard();
-    }, 500); // matches duration-500
-};
 
 // ----- LIBRARY SECTION LOGIC -----
 
@@ -561,122 +422,3 @@ window.toggleLibDoneSection = () => {
     section.classList.toggle('hidden', !isHidden);
     chevron.style.transform = isHidden ? 'rotate(180deg)' : '';
 };
-
-window.setWaterInput = (liters) => {
-    DB.updateDailyMetrics('water', liters, getCheckinDate());
-    for (let i = 1; i <= 5; i++) {
-        const drop = document.getElementById(`water-drop-${i}`);
-        if(drop) {
-            if (i <= liters) {
-                drop.classList.remove('grayscale', 'opacity-30');
-                drop.classList.add('drop-shadow-[0_0_15px_rgba(34,211,238,0.6)]', 'filter-none');
-            } else {
-                drop.classList.add('grayscale', 'opacity-30');
-                drop.classList.remove('drop-shadow-[0_0_15px_rgba(34,211,238,0.6)]', 'filter-none');
-            }
-        }
-    }
-};
-
-window.selectChip = (element, groupClass, silent = false) => {
-    // Map button text to DB values
-    const moodValues = { 'Nervoso': 'nervoso', 'Feliz': 'feliz', 'Produtivo': 'produtivo', 'Normal': 'normal', 'Ansioso': 'ansioso', 'Cansado': 'cansado', 'Triste': 'triste' };
-    const sleepValues = { 'Perfeito': 'perfeito', 'Muito bom': 'muito_bom', 'Bom': 'bom', 'Mais ou menos': 'mais_ou_menos', 'Ruim': 'ruim' };
-
-    // Reset all buttons in this specific group to inactive state
-    document.querySelectorAll(`.${groupClass}`).forEach(btn => {
-        const activeClasses = btn.getAttribute('data-active-class').split(' ');
-        btn.classList.remove(...activeClasses, 'opacity-100');
-        btn.classList.add('border-transparent', 'bg-surface-highest', 'text-on-surface-variant', 'opacity-60');
-    });
-
-    // Activate the clicked button
-    const activeClasses = element.getAttribute('data-active-class').split(' ');
-    element.classList.remove('border-transparent', 'bg-surface-highest', 'text-on-surface-variant', 'opacity-60');
-    element.classList.add(...activeClasses, 'opacity-100');
-
-    // Save to DB (unless silent pre-selection)
-    if (!silent) {
-        const text = element.textContent.trim();
-        if (groupClass === 'mood-btn' && moodValues[text]) {
-            DB.updateDailyMetrics('mood', moodValues[text], getCheckinDate());
-            recalculateProgress();
-        } else if (groupClass === 'sleep-btn' && sleepValues[text]) {
-            DB.updateDailyMetrics('sleep', sleepValues[text], getCheckinDate());
-            recalculateProgress();
-        }
-    }
-};
-
-window.toggleHabit = (habitId, isCompleted) => {
-    const restBtn = document.getElementById('rest-day-toggle-checkin');
-    if (restBtn?.dataset.active === 'true') {
-        window.showToast?.('Dia de descanso ativo. Desative para editar hábitos.', 'info');
-        return;
-    }
-
-    DB.updateHabit(habitId, isCompleted, getCheckinDate());
-    recalculateProgress();
-    
-    // Visual DOM update for the habit row
-    const txt = document.getElementById(`txt-${habitId}`);
-    const circle = document.getElementById(`circle-${habitId}`);
-    
-    if (txt && circle) {
-        if (isCompleted) {
-            txt.classList.add('line-through', 'text-on-surface-variant', 'opacity-50');
-            txt.classList.remove('text-[var(--text-primary)]');
-            
-            circle.classList.add('border-primary', 'accent-border', 'bg-primary', 'accent-bg');
-            circle.classList.remove('border-on-surface-variant/30', 'group-hover/habit:border-on-surface-variant/50');
-            circle.innerHTML = `<span class="material-symbols-outlined text-black mix-blend-color-burn" style="font-size: 16px; font-variation-settings: 'FILL' 1;">check</span>`;
-            
-            circle.parentElement.setAttribute('onclick', `window.toggleHabit('${habitId}', false)`);
-        } else {
-            txt.classList.remove('line-through', 'text-on-surface-variant', 'opacity-50');
-            txt.classList.add('text-[var(--text-primary)]');
-            
-            circle.classList.remove('border-primary', 'accent-border', 'bg-primary', 'accent-bg');
-            circle.classList.add('border-on-surface-variant/30', 'group-hover/habit:border-on-surface-variant/50');
-            circle.innerHTML = "";
-            
-            circle.parentElement.setAttribute('onclick', `window.toggleHabit('${habitId}', true)`);
-        }
-    }
-};
-
-window.toggleRestDay = (forceValue = null, silent = false) => {
-    const btn = document.getElementById('rest-day-toggle-checkin');
-    const badge = document.getElementById('rest-day-badge-checkin');
-    const habitsSection = document.getElementById('checkin-habits-section');
-    if (!btn || !badge || !habitsSection) return;
-
-    const current = btn.dataset.active === 'true';
-    const next = forceValue === null ? !current : !!forceValue;
-    btn.dataset.active = String(next);
-
-    if (next) {
-        btn.classList.add('bg-amber-400/20', 'border-amber-300/40', 'text-amber-200');
-        btn.classList.remove('bg-surface-highest', 'border-white/10', 'text-on-surface-variant');
-        badge.classList.remove('hidden');
-        habitsSection.classList.add('opacity-40');
-    } else {
-        btn.classList.remove('bg-amber-400/20', 'border-amber-300/40', 'text-amber-200');
-        btn.classList.add('bg-surface-highest', 'border-white/10', 'text-on-surface-variant');
-        badge.classList.add('hidden');
-        habitsSection.classList.remove('opacity-40');
-    }
-
-    if (!silent) {
-        DB.updateDailyMetrics('rest_day', next, getCheckinDate());
-        recalculateProgress();
-    }
-};
-
-function recalculateProgress() {
-    const log = DB.getDayLog(getCheckinDate());
-    const habits = getActiveHabits();
-    const done = habits.filter(h => log.habits?.[h.id]).length;
-    const counter = document.getElementById('lbl-habit-counter');
-    if (counter) counter.innerText = log.rest_day ? 'Descanso' : `${done}/${habits.length}`;
-}

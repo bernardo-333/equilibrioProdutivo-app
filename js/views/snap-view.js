@@ -222,7 +222,7 @@ export function getDaySummaryHTML({ day, log, habits, days, wakePoints, summary,
             <div class="min-w-0"><h3 class="text-xs font-bold text-on-surface-variant">Feitos (${done.length})</h3><ul>${list(done, icon('check_circle', 'accent-text flex-none', 16)) || '<li class="py-1.5 text-sm text-on-surface-variant">Nenhum</li>'}</ul></div>
             <div class="min-w-0"><h3 class="text-xs font-bold text-on-surface-variant">${day.isToday ? 'Falta' : 'Faltou'} (${missed.length})</h3><ul>${list(missed, '<span class="w-4 h-4 rounded-full border-2 border-on-surface-variant/60 flex-none"></span>') || '<li class="py-1.5 text-sm text-on-surface-variant">Nada, tudo feito</li>'}</ul></div>
         </div>` : ''}
-        <button onclick="window.editDay('${day.date}')" class="w-full h-12 mt-4 rounded-2xl bg-surface-highest border border-white/10 font-bold flex items-center justify-center gap-2 active:scale-95 transition-transform">${icon('edit')} Editar dia</button>
+        <button onclick="window.openDayForm('${day.date}')" class="w-full h-12 mt-4 rounded-2xl bg-surface-highest border border-white/10 font-bold flex items-center justify-center gap-2 active:scale-95 transition-transform">${icon('edit')} Editar dia</button>
 
         ${sectionTitle('A semana desse dia')}
         <p class="text-sm text-on-surface-variant mt-0.5">Média de ${summary.pct ?? 0}%. ${comparePct(summary)}.</p>

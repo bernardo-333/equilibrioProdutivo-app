@@ -1,9 +1,10 @@
+import { GOOD_PCT } from './week.js';
+
 const listNames = (habits) => (habits.length === 1 ? habits[0].name
     : habits.length === 2 ? `${habits[0].name} e ${habits[1].name}`
     : `${habits[0].name} e mais ${habits.length - 1}`);
 
 const MANY_DAYS_LEFT = 5;
-const GOAL_PCT = 80;
 
 // Os mesmos textos servem para a semana e para o mês
 export const PERIOD_WORDS = {
@@ -40,8 +41,8 @@ export function getFocusMessage({ done, total, daysLeft, canMarkToday }, isCurre
 
     const possible = total + daysLeft;
     // Com muitos dias pela frente, a meta é chegar ao "bom", não fazer todos
-    const needed = Math.ceil(possible * GOAL_PCT / 100) - done;
-    if (daysLeft > MANY_DAYS_LEFT && needed < daysLeft) return `Fazendo ${needed} dos ${daysLeft} dias que faltam, você ${words.close} em ${GOAL_PCT}%.`;
+    const needed = Math.ceil(possible * GOOD_PCT / 100) - done;
+    if (daysLeft > MANY_DAYS_LEFT && needed < daysLeft) return `Fazendo ${needed} dos ${daysLeft} dias que faltam, você ${words.close} em ${GOOD_PCT}%.`;
 
     const goal = `${done + daysLeft} de ${possible}`;
     if (daysLeft === 1) return `Fazendo ${canMarkToday ? 'hoje' : 'no próximo dia'}, você ${words.close} com ${goal}.`;
