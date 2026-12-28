@@ -16,12 +16,12 @@
 
     <!-- Fonts & Icons (locais, ver css/style.css) -->
     <link rel="preload" href="./fonts/plus-jakarta-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="preload" href="./assets/material-symbols-CbyUls7V.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="./assets/material-symbols-BmZQK4DR.woff2?v=6818f53d" as="font" type="font/woff2" crossorigin>
 
     <!-- Custom Styles -->
-  <script type="module" crossorigin src="./assets/index-C7ALeGOx.js"></script>
+  <script type="module" crossorigin src="./assets/index-D97HnlZo.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/firebase-BO2X1JHT.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-D46nJJHt.css">
+  <link rel="stylesheet" crossorigin href="./assets/index-vND0h1ah.css">
 <link rel="manifest" href="./manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="./registerSW.js"></script></head>
 <body class="antialiased overflow-hidden">
 
@@ -73,15 +73,12 @@
         </div>
     </section>
 
-    <!-- Tab 2: Planner (Heatmap, Diário, Kanban) -->
-    <section id="tab-planner" class="tab-content">
-        <!-- Planner Content will be rendered by planner-controller.js -->
-        <div id="planner-root">
-             <p class="text-center text-on-surface-variant mt-10">Carregando plano...</p>
-        </div>
+    <!-- Mês: aberto pelo Snap, não aparece no menu -->
+    <section id="tab-month" class="tab-content">
+        <div id="month-root"></div>
     </section>
 
-    <!-- Tab 3: Financeiro -->
+    <!-- Tab 2: Financeiro -->
     <section id="tab-finances" class="tab-content">
         <!-- Finances Content will be rendered by ui-finances.js -->
         <div id="finances-root">
@@ -89,7 +86,7 @@
         </div>
     </section>
 
-    <!-- Tab 4: Configurações -->
+    <!-- Tab 3: Configurações -->
     <section id="tab-settings" class="tab-content">
         <div id="settings-root">
              <p class="text-center text-on-surface-variant mt-10">Carregando configurações...</p>
@@ -104,11 +101,6 @@
     <div class="nav-item flex flex-col items-center justify-center text-on-surface-variant gap-1 hover:text-white transition-all active:scale-90 duration-200 cursor-pointer accent-text" data-target="tab-dashboard" id="nav-dashboard">
         <span class="material-symbols-outlined filled" data-icon="dashboard">dashboard</span>
         <span class="font-headline text-[11px] font-medium tracking-wide uppercase">Resumo</span>
-    </div>
-
-    <div class="nav-item flex flex-col items-center justify-center text-on-surface-variant gap-1 hover:text-white transition-all active:scale-90 duration-200 cursor-pointer" data-target="tab-planner" data-title="Planner" id="nav-planner">
-        <span class="material-symbols-outlined" data-icon="radar">radar</span>
-        <span class="font-headline text-[11px] font-medium tracking-wide uppercase">Planner</span>
     </div>
 
     <div class="nav-item flex flex-col items-center justify-center text-on-surface-variant gap-1 hover:text-white transition-all active:scale-90 duration-200 cursor-pointer" data-target="tab-finances" data-title="Financeiro" id="nav-finances">
