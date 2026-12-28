@@ -3,23 +3,24 @@ import { getDashboardHTML } from '../views/dashboard-view.js';
 import { escapeHtml } from '../utils.js';
 import { calcBalances } from '../metrics.js';
 import './day-form-controller.js';
+import { renderKanban } from './kanban-controller.js';
 import { initSnapCarousel, renderSnap } from './snap-controller.js';
 
 // A Biblioteca fica dentro do Resumo e some ao redesenhar. Guarda o que estava aberto
 // e a rolagem para que atualizar uma obra não tire o usuário do lugar.
 let _libraryFilter = null; // filtro da janela aberta, ou null se fechada
-const LIBRARY_CAROUSELS = ['books-carousel', 'courses-carousel'];
+let _libraryKind = null; // 'book' ou 'course'; começa pelo tipo que tiver itens
 
 function captureLibraryState() {
     return {
         listScroll: document.getElementById('library-modal-list')?.scrollTop || 0,
         doneOpen: document.getElementById('lib-done-section')?.classList.contains('hidden') === false,
-        carousels: LIBRARY_CAROUSELS.map(id => document.getElementById(id)?.scrollLeft || 0)
+        carousel: document.getElementById('library-carousel')?.scrollLeft || 0
     };
 }
 
-function restoreLibraryState({ listScroll, doneOpen, carousels }) {
-    LIBRARY_CAROUSELS.forEach((id, i) => { document.getElementById(id).scrollLeft = carousels[i]; });
+function restoreLibraryState({ listScroll, doneOpen, carousel }) {
+    document.getElementById('library-carousel').scrollLeft = carousel;
     if (!_libraryFilter) return;
 
     // Sem animação: a janela já estava na tela
@@ -40,6 +41,7 @@ export function renderDashboard() {
         // Store globally for view/edit lookups
         window._libraryItems = libraryItems;
 
+        _libraryKind ??= libraryItems.length && !libraryItems.some(i => i.type === 'book') ? 'course' : 'book';
         const allLogs = DB.getAllDailyLogs();
 
         const libraryState = captureLibraryState();
@@ -47,11 +49,13 @@ export function renderDashboard() {
         root.innerHTML = getDashboardHTML({
             balances: calcBalances(allLogs),
             snapHTML: renderSnap(allLogs),
-            libraryItems
+            libraryItems,
+            libraryKind: _libraryKind
         });
         restoreLibraryState(libraryState);
 
         initSnapCarousel();
+        renderKanban();
     } catch (e) {
         console.error(e);
         root.innerHTML = `<div style="color:red; padding:20px; word-break:break-all;"><h3>Erro no Dashboard:</h3><pre>${e.message}\n${e.stack}</pre></div>`;
@@ -61,6 +65,12 @@ export function renderDashboard() {
 // ----- LIBRARY SECTION LOGIC -----
 
 let _viewingLibItem = null;
+
+window.selectLibraryKind = (kind) => {
+    _libraryKind = kind;
+    renderDashboard();
+    document.getElementById('library-carousel').scrollLeft = 0;
+};
 
 // --- LIBRARY VIEW MODAL ---
 

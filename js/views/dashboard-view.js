@@ -1,7 +1,8 @@
 import { escapeHtml } from '../utils.js';
+import { getLibraryHTML } from './library-section.js';
 
 export function getDashboardHTML({
-    balances, snapHTML, libraryItems
+    balances, snapHTML, libraryItems, libraryKind
 }) {
     const formatCurrency = (value) => Number(value || 0).toLocaleString('pt-BR', {
         minimumFractionDigits: 2,
@@ -70,84 +71,19 @@ export function getDashboardHTML({
         return libThemes[idx];
     };
 
-    // Helper: render a library carousel card
-    const renderLibCard = (item) => {
-        const pct = item.total > 0 ? Math.round((item.current / item.total) * 100) : 0;
-        const isBook = item.type === 'book';
-        const theme = pickLibTheme(item);
-        const statusLabels = { to_do: 'Para Iniciar', in_progress: 'Em Andamento', done: 'Concluído' };
-        const statusColors = { to_do: 'text-on-surface-variant/60 bg-white/5 border-white/10', in_progress: 'text-blue-400 bg-blue-400/10 border-blue-400/20', done: 'text-green-400 bg-green-400/10 border-green-400/20' };
-        const unitLabel = isBook ? 'Pág' : 'Aula';
-        const sc = statusColors[item.status] || statusColors.to_do;
-        const isInProgress = item.status === 'in_progress';
-        const isDone = item.status === 'done';
-        const cardOpacity = isDone ? 'opacity-60' : '';
-        const inProgressRing = isInProgress ? 'ring-2 ring-blue-400/40' : '';
-        return `
-            <div class="min-w-[255px] rounded-3xl p-5 border space-y-5 flex flex-col relative cursor-pointer active:scale-95 transition-transform ${theme.card} ${theme.border} ${theme.glow} ${inProgressRing} ${cardOpacity}" onclick="window.openLibraryView('${item.id}')">
-                <div class="flex justify-between items-start">
-                    <span class="text-3xl">${escapeHtml(item.emoji) || (isBook ? '📘' : '🎓')}</span>
-                    <span class="text-[8px] font-bold ${sc} px-2 py-1 rounded-lg uppercase tracking-widest border${isInProgress ? ' animate-pulse' : ''}">${statusLabels[item.status] || 'Para Iniciar'}</span>
-                </div>
-                <div>
-                    <span class="inline-flex items-center px-2 py-1 rounded-lg text-[9px] font-bold uppercase tracking-widest border border-white/10 bg-black/20 text-white/80 mb-2">${isBook ? 'Livro' : 'Curso'}</span>
-                    <h4 class="font-bold text-[var(--text-primary)] text-base leading-tight">${escapeHtml(item.title)}</h4>
-                    <span class="text-[10px] text-on-surface-variant/50">${escapeHtml(item.author)}</span>
-                </div>
-                <div class="space-y-3 mt-auto">
-                    <div class="h-1.5 w-full bg-surface-container rounded-full overflow-hidden border border-white/10">
-                        <div class="h-full ${theme.bar} rounded-full" style="width:${pct}%"></div>
-                    </div>
-                    <div class="flex justify-between items-center">
-                        <button class="text-xs font-semibold text-on-surface-variant hover:text-white transition-colors" onclick="event.stopPropagation(); window.quickSetLibraryProgress('${item.id}')">${unitLabel} ${item.current || 0} / ${item.total || 0}</button>
-                        <span class="text-[10px] font-extrabold ${theme.pct}">${pct}%</span>
-                    </div>
-                    <div class="flex items-center gap-2">
-                        <button class="w-8 h-8 rounded-xl border text-base font-extrabold transition-colors ${theme.stepper}" onclick="event.stopPropagation(); window.adjustLibraryProgress('${item.id}', -1)">-</button>
-                        <button class="w-8 h-8 rounded-xl border text-base font-extrabold transition-colors ${theme.stepper}" onclick="event.stopPropagation(); window.adjustLibraryProgress('${item.id}', 1)">+</button>
-                        <button class="flex-1 h-8 rounded-xl border border-white/10 bg-black/20 text-[10px] font-bold uppercase tracking-widest text-white/80 hover:bg-white/10 transition-colors" onclick="event.stopPropagation(); window.quickSetLibraryProgress('${item.id}')">Atualizar</button>
-                    </div>
-                </div>
-            </div>`;
-    };
-
-    const statusOrder = { in_progress: 0, to_do: 1, done: 2 };
-    const sortByStatus = (arr) => [...arr].sort((a, b) => (statusOrder[a.status] ?? 1) - (statusOrder[b.status] ?? 1));
-    const courses = sortByStatus((libraryItems || []).filter(i => i.type === 'course'));
-    const books = sortByStatus((libraryItems || []).filter(i => i.type === 'book'));
-    const emptyCard = (label) => `<div class="min-w-[240px] bg-surface-container rounded-3xl p-5 border border-dashed border-white/10 flex items-center justify-center"><span class="text-sm text-on-surface-variant/30">Nenhum ${label} cadastrado</span></div>`;
-
     return `
-        <div class="space-y-8 pb-12">
-            <section class="space-y-3 pt-4 sm:pt-0">
-                <div class="grid grid-cols-2 gap-3">
-                    ${moneyCard('dia', 'Dia a Dia', balances.diaBalance, 'bg-amber-400/10 border-amber-300/25', 'text-amber-200')}
-                    ${moneyCard('din', 'Meu Dinheiro', balances.dinheiroBalance, 'bg-emerald-400/10 border-emerald-300/25', 'text-emerald-200')}
-                </div>
-                ${snapHTML}
-            </section>
-
-            <!-- Learning Section — Livros -->
-            <section class="space-y-4">
-                <div class="flex justify-between items-center">
-                    <h3 class="text-lg font-bold tracking-tight text-[var(--text-primary)] font-headline">Meus Livros</h3>
-                    <span class="text-xs font-bold text-cyan-400 tracking-widest uppercase cursor-pointer hover:opacity-80 transition-opacity" onclick="window.openLibraryModal('book')">Ver Todos</span>
-                </div>
-                <div id="books-carousel" class="flex gap-4 overflow-x-auto hide-scrollbar -mx-6 px-6 pb-4" style="scrollbar-width: none; -ms-overflow-style: none;">
-                    ${books.length > 0 ? books.map(renderLibCard).join('') : emptyCard('livro')}
-                </div>
-            </section>
-
-            <!-- Learning Section — Cursos -->
-            <section class="space-y-4">
-                <div class="flex justify-between items-center">
-                    <h3 class="text-lg font-bold tracking-tight text-[var(--text-primary)] font-headline">Meus Cursos</h3>
-                    <span class="text-xs font-bold text-primary accent-text tracking-widest uppercase cursor-pointer hover:opacity-80 transition-opacity" onclick="window.openLibraryModal('course')">Ver Todos</span>
-                </div>
-                <div id="courses-carousel" class="flex gap-4 overflow-x-auto hide-scrollbar -mx-6 px-6 pb-4" style="scrollbar-width: none; -ms-overflow-style: none;">
-                    ${courses.length > 0 ? courses.map(renderLibCard).join('') : emptyCard('curso')}
-                </div>
-            </section>
+        <div class="space-y-10 pb-12">
+            <div class="grid gap-10 lg:grid-cols-2 lg:gap-8 lg:items-start">
+                <section class="min-w-0 space-y-3 pt-4 sm:pt-0">
+                    <div class="grid grid-cols-2 gap-3">
+                        ${moneyCard('dia', 'Dia a Dia', balances.diaBalance, 'bg-amber-400/10 border-amber-300/25', 'text-amber-200')}
+                        ${moneyCard('din', 'Meu Dinheiro', balances.dinheiroBalance, 'bg-emerald-400/10 border-emerald-300/25', 'text-emerald-200')}
+                    </div>
+                    ${snapHTML}
+                </section>
+                ${getLibraryHTML(libraryItems, libraryKind)}
+            </div>
+            <section id="kanban-root"></section>
         </div>
 
         <!-- Library VIEW Modal (bottom sheet, read-only) -->
