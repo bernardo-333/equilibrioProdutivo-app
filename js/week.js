@@ -1,12 +1,15 @@
-// Resumo da semana por hábito, comparando a pessoa com ela mesma.
+// Resumo da semana por hábito: quanto foi feito e como isso se compara ao normal da pessoa.
 import { calcDayPct, getActiveHabits, isHabitActiveOn } from './habits.js';
-import { keepsStreak } from './day-rules.js';
+import { STREAK_MIN_PCT, isPerfectDay, keepsStreak } from './day-rules.js';
+import { averageMood, averageSleep } from './metrics.js';
 import { addDays, getMonday, isWeekend } from './utils.js';
 
 const BASELINE_WEEKS = 4;
 const MIN_BASELINE_DAYS = 5; // menos que isso não dá para dizer o que é normal
 const MIN_WEEK_DAYS = 2;
 const CHANGE_POINTS = 20;
+const GOOD_PCT = 80;
+const MEDIUM_PCT = 50;
 
 export const weekDates = (monday) => Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 
@@ -26,14 +29,18 @@ function countHabit(habit, dates, context) {
     return { states, done, total: done + states.filter(s => s === 'miss').length };
 }
 
-function weekPct(monday, { allLogs, today, firstDate }) {
-    const counted = weekDates(monday).filter(date => {
+// Dias que entram na média: descanso, futuro e fim de semana não feito ficam de fora
+function countedDates(monday, { allLogs, today, firstDate }) {
+    return weekDates(monday).filter(date => {
         const log = allLogs[date];
         if (log?.rest_day || !firstDate || date < firstDate || date > today) return false;
         return keepsStreak(log, date) || (date < today && !isWeekend(date));
     });
-    if (!counted.length) return null;
-    return Math.round(counted.reduce((sum, date) => sum + calcDayPct(allLogs[date], date), 0) / counted.length);
+}
+
+function averagePct(dates, allLogs) {
+    if (!dates.length) return null;
+    return Math.round(dates.reduce((sum, date) => sum + calcDayPct(allLogs[date], date), 0) / dates.length);
 }
 
 export const toMinutes = (time) => {
@@ -48,31 +55,84 @@ export function averageWake(allLogs, dates) {
     return times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null;
 }
 
+function averageWater(allLogs, dates) {
+    const liters = dates.map(d => Number(allLogs[d]?.water || 0)).filter(Boolean);
+    return liters.length ? Math.round(liters.reduce((a, b) => a + b, 0) / liters.length * 10) / 10 : null;
+}
+
+function summarizeRoutine(allLogs, dates) {
+    const logs = dates.map(d => allLogs[d]).filter(Boolean);
+    const level = (name) => (name === '—' ? null : name);
+    return {
+        wake: averageWake(allLogs, dates),
+        sleep: level(averageSleep(logs)),
+        mood: level(averageMood(logs)),
+        water: averageWater(allLogs, dates)
+    };
+}
+
+function habitStatus({ done, total }, change) {
+    if (!total) return 'unknown';
+    const pct = done / total * 100;
+    if (pct >= GOOD_PCT) return 'good';
+    return pct < MEDIUM_PCT || (change !== null && change <= -CHANGE_POINTS) ? 'below' : 'medium';
+}
+
 export function summarizeWeek(allLogs, monday, today) {
     const context = { allLogs, today, firstDate: Object.keys(allLogs).sort()[0] };
+    const dates = weekDates(monday);
     const previousMonday = addDays(monday, -7);
     const baselineDates = Array.from({ length: BASELINE_WEEKS }, (_, i) => weekDates(addDays(monday, -7 * (i + 1)))).flat();
 
     const habits = getActiveHabits().map(habit => {
-        const week = countHabit(habit, weekDates(monday), context);
+        const week = countHabit(habit, dates, context);
         const baseline = countHabit(habit, baselineDates, context);
-        const comparable = week.total >= MIN_WEEK_DAYS && baseline.total >= MIN_BASELINE_DAYS;
-        const change = comparable ? Math.round((week.done / week.total - baseline.done / baseline.total) * 100) : null;
-        const status = !comparable ? 'unknown' : change <= -CHANGE_POINTS ? 'below' : change >= CHANGE_POINTS ? 'improved' : 'steady';
-        return { id: habit.id, name: habit.name, ...week, change, status };
+        const baselinePct = baseline.total >= MIN_BASELINE_DAYS ? Math.round(baseline.done / baseline.total * 100) : null;
+        const change = baselinePct !== null && week.total >= MIN_WEEK_DAYS
+            ? Math.round((week.done / week.total - baseline.done / baseline.total) * 100) : null;
+        return {
+            id: habit.id,
+            name: habit.name,
+            ...week,
+            baselinePct,
+            change,
+            status: habitStatus(week, change),
+            daysLeft: dates.filter((d, i) => week.states[i] === 'pending' && !isWeekend(d)).length,
+            canMarkToday: week.states[dates.indexOf(today)] === 'pending'
+        };
     });
+
+    const byStatus = (status) => habits.filter(h => h.status === status);
+    const rate = (h) => h.done / h.total;
+    const worstFirst = (a, b) => rate(a) - rate(b) || (a.change ?? 0) - (b.change ?? 0);
+    const below = byStatus('below').sort(worstFirst);
+    const medium = byStatus('medium').sort(worstFirst);
+
+    const counted = countedDates(monday, context);
+    const [bestDay] = counted
+        .map(date => ({ date, pct: calcDayPct(allLogs[date], date) }))
+        .filter(d => d.pct >= STREAK_MIN_PCT)
+        .sort((a, b) => b.pct - a.pct);
+    const [mostImproved] = habits.filter(h => h.change >= CHANGE_POINTS).sort((a, b) => b.change - a.change);
 
     return {
         monday,
-        pct: weekPct(monday, context),
-        previousPct: weekPct(previousMonday, context),
-        wake: averageWake(allLogs, weekDates(monday)),
-        previousWake: averageWake(allLogs, weekDates(previousMonday)),
+        pct: averagePct(counted, allLogs),
+        previousPct: averagePct(countedDates(previousMonday, context), allLogs),
         habits,
-        below: habits.filter(h => h.status === 'below').sort((a, b) => a.change - b.change),
-        improved: habits.filter(h => h.status === 'improved').sort((a, b) => b.change - a.change),
-        steady: habits.filter(h => h.status === 'steady' || h.status === 'unknown'),
-        hasComparison: habits.some(h => h.status !== 'unknown')
+        below,
+        medium,
+        good: byStatus('good'),
+        unknown: byStatus('unknown'),
+        focus: below[0] || medium[0] || null,
+        countedDays: counted.length,
+        streakDays: counted.filter(d => keepsStreak(allLogs[d], d)).length,
+        perfectDays: counted.filter(d => isPerfectDay(allLogs[d], d)).length,
+        bestDay: bestDay || null,
+        everyDay: habits.filter(h => h.total >= MIN_WEEK_DAYS && h.done === h.total),
+        mostImproved: mostImproved || null,
+        routine: summarizeRoutine(allLogs, dates),
+        previousRoutine: summarizeRoutine(allLogs, weekDates(previousMonday))
     };
 }
 

@@ -16,7 +16,9 @@ export function openSheet(html) {
         document.body.appendChild(host);
     }
     host.className = 'fixed inset-0 z-[250] flex flex-col justify-end';
-    host.querySelector('[data-sheet-content]').innerHTML = html;
+    const content = host.querySelector('[data-sheet-content]');
+    content.innerHTML = html;
+    content.scrollTop = 0;
     requestAnimationFrame(() => {
         host.querySelector('[data-sheet-overlay]').classList.remove('opacity-0');
         host.querySelector('[data-sheet-panel]').classList.remove('translate-y-full');

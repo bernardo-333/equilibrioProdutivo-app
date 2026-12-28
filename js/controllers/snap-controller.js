@@ -13,6 +13,7 @@ const WAKE_DAYS_SHOWN = 14;
 let selectedMonday = null; // semana escolhida no carrossel; null = atual
 let lastRender = null;     // para comemorar só quando o dia vira perfeito
 let celebratedDate = null; // uma comemoração por dia
+let reopenWeek = null;    // semana a reabrir depois de informar a hora
 let pendingHabit = null;   // hábito tocado antes de informar a hora de acordar
 
 const today = () => formatDateKey();
@@ -35,8 +36,7 @@ function getReferenceWeek(allLogs) {
     const monday = getReferenceMonday(today());
     return {
         summary: summarizeWeek(allLogs, monday, today()),
-        isLastWeek: monday !== getMonday(today()),
-        sunday: addDays(monday, 6)
+        isLastWeek: monday !== getMonday(today())
     };
 }
 
@@ -125,18 +125,21 @@ function celebrate({ current, record }) {
 
 // ─── Ações ──────────────────────────────────────────────────────────────────
 
-window.quickHabit = (habitId) => {
+window.quickHabit = (habitId, weekToReopen = null) => {
     if (needsWakeTime(DB.getDailyLog(today()), today())) {
         pendingHabit = habitId;
+        reopenWeek = weekToReopen;
         openSheet(getWakePromptHTML());
         return;
     }
     DB.updateHabit(habitId, true, today());
     renderHome();
+    if (weekToReopen) window.openWeekSummary(weekToReopen);
 };
 
 window.openWakePrompt = () => {
     pendingHabit = null;
+    reopenWeek = null;
     openSheet(getWakePromptHTML());
 };
 
@@ -152,14 +155,31 @@ window.saveWakePrompt = () => {
     pendingHabit = null;
     closeSheet();
     renderHome();
+    if (reopenWeek) window.openWeekSummary(reopenWeek);
+    reopenWeek = null;
 };
 
-window.openWeekSummary = () => openSheet(getWeekSummaryHTML(getReferenceWeek(DB.getAllDailyLogs())));
+window.markFocusToday = (habitId) => window.quickHabit(habitId, getMonday(today()));
 
-window.openDaySummary = (date) => {
+window.openWeekSummary = (monday = getReferenceMonday(today())) => {
+    const allLogs = DB.getAllDailyLogs();
+    const mondays = shownMondays();
+    const index = mondays.indexOf(monday);
+    openSheet(getWeekSummaryHTML({
+        summary: summarizeWeek(allLogs, monday, today()),
+        days: weekDates(monday).map(d => describeDay(d, allLogs[d])),
+        isCurrent: monday === mondays.at(-1),
+        isLastWeek: monday === mondays.at(-2),
+        olderMonday: mondays[index - 1] || null,
+        newerMonday: (index >= 0 && mondays[index + 1]) || null
+    }));
+};
+
+window.openDaySummary = (date, fromWeek = false) => {
     const allLogs = DB.getAllDailyLogs();
     const monday = getMonday(date);
     openSheet(getDaySummaryHTML({
+        fromWeek,
         day: describeDay(date, allLogs[date]),
         log: allLogs[date],
         habits: getHabitsForDate(date),
