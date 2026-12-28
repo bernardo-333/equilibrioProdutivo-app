@@ -14,8 +14,7 @@ for (const file of files) {
     const patterns = [
         /material-symbols-outlined[^>]*>\s*([a-z0-9_]+)\s*</g, // <span class="material-symbols-outlined">nome</span>
         /\bicon: *'([a-z0-9_]+)'/g,                            // { icon: 'nome' }
-        /\bicon\('([a-z0-9_]+)'/g,                             // icon('nome')
-        /generateKanbanCol\('[^']*', *'[^']*', *'([a-z0-9_]+)'/g
+        /\bicon\('([a-z0-9_]+)'/g                              // icon('nome')
     ];
     for (const pattern of patterns) {
         for (const [, name] of code.matchAll(pattern)) icons.add(name);

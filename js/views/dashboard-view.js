@@ -72,7 +72,7 @@ export function getDashboardHTML({
     };
 
     return `
-        <div class="space-y-10 pb-12">
+        <div class="space-y-10 pb-12 lg:pt-6">
             <div class="grid gap-10 lg:grid-cols-2 lg:gap-8 lg:items-start">
                 <section class="min-w-0 space-y-3 pt-4 sm:pt-0">
                     <div class="grid grid-cols-2 gap-3">

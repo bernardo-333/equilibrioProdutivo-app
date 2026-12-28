@@ -248,7 +248,7 @@ function _populateDetailModal(type) {
         </div>
     `;
 
-    // Data rows — same style as getDiaryTableRow in planner-view.js
+    // Data rows
     const rows = entries.map(([dateStr, log]) => {
         const income  = Number(log[incomeKey]  || 0);
         const expense = Number(log[expenseKey] || 0);

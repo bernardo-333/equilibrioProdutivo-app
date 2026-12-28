@@ -20,7 +20,7 @@ const today = () => formatDateKey();
 // Estas janelas também abrem a partir da tela do mês
 const renderCurrent = () => window.app?.renderTab(window.app.currentTab);
 
-function describeDay(date, log) {
+export function describeDay(date, log) {
     return {
         date,
         pct: calcDayPct(log, date),

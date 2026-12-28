@@ -1,8 +1,6 @@
 import { DB } from './database.js';
 import { escapeHtml, formatDateKey, setAccentColor } from './utils.js';
 import { getActiveHabits, getAllHabits } from './habits.js';
-import { renderDashboard } from './controllers/dashboard-controller.js';
-import { renderPlanner } from './controllers/planner-controller.js';
 
 const HABIT_ICONS = [
     'wb_sunny', 'fitness_center', 'coffee', 'restaurant', 'school', 'menu_book',
@@ -199,12 +197,6 @@ window._saveHabits = () => {
     DB.saveHabits(getAllHabits());
     window.closeHabitsManager();
     window.showToast?.('Hábitos salvos com sucesso!', 'info');
-    // Re-render both tabs so changes take effect immediately
-    if (window.app?.currentTab === 'tab-dashboard') {
-        renderDashboard();
-    } else if (window.app?.currentTab === 'tab-planner') {
-        renderPlanner();
-    }
 };
 
 window.changeAccentColor = (colorHex) => {

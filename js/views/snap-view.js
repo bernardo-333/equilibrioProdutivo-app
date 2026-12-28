@@ -80,13 +80,13 @@ export function getSnapHTML({ streak, message, weeks, selectedWeek, pending, nee
     const chip = 'flex-shrink-0 h-10 px-3.5 rounded-full border text-[13px] font-bold flex items-center gap-1.5 active:scale-95 transition-transform';
     return `
         <div id="snap-card" class="bg-surface-container-low rounded-3xl border border-white/6 overflow-hidden">
-            <div class="px-5 pt-5 flex items-center justify-between">
-                <div class="flex items-center gap-2">
+            <button onclick="window.openMonth()" aria-label="Ofensiva de ${plural(streak.current, 'dia', 'dias')}, recorde ${streak.record}. Ver mês completo" class="w-full px-5 pt-5 flex items-center justify-between text-left">
+                <span class="flex items-center gap-2">
                     ${icon('local_fire_department', streak.current > 0 ? 'accent-text' : 'text-on-surface-variant/40', 32)}
-                    <p class="font-headline leading-none"><span id="snap-streak" class="text-3xl font-extrabold tracking-tight">${streak.current}</span> <span class="text-sm font-bold text-on-surface-variant">${streak.current === 1 ? 'dia' : 'dias'}</span></p>
-                </div>
-                <p class="text-xs text-on-surface-variant">Recorde <strong class="text-white">${streak.record}</strong></p>
-            </div>
+                    <span class="font-headline leading-none"><span id="snap-streak" class="text-3xl font-extrabold tracking-tight">${streak.current}</span> <span class="text-sm font-bold text-on-surface-variant">${streak.current === 1 ? 'dia' : 'dias'}</span></span>
+                </span>
+                <span class="flex items-center gap-1 text-xs text-on-surface-variant">Recorde <strong class="text-white">${streak.record}</strong>${icon('chevron_right', 'text-on-surface-variant/60')}</span>
+            </button>
 
             <div id="snap-weeks-carousel" class="flex overflow-x-auto hide-scrollbar snap-x snap-mandatory mt-3">
                 ${weeks.map((days, i) => `<div data-week-index="${i}" class="min-w-full snap-start px-3 flex">${days.map(dayRing).join('')}</div>`).join('')}
@@ -106,6 +106,11 @@ export function getSnapHTML({ streak, message, weeks, selectedWeek, pending, nee
                 <button id="checkin-container" onclick="window.openCheckinModal()" class="w-full h-12 rounded-2xl bg-primary accent-bg font-extrabold text-[15px] active:scale-95 transition-transform">Abrir check-in</button>
             </div>
             ${alertRow(week)}
+            <button id="snap-month" onclick="window.openMonth()" class="w-full flex items-center gap-3 px-5 py-3.5 border-t border-white/5 text-left active:bg-white/5 transition-colors">
+                ${icon('calendar_month', 'text-on-surface-variant')}
+                <span class="flex-1 text-[13px] font-bold">Ver mês completo</span>
+                ${icon('chevron_right', 'text-on-surface-variant/60')}
+            </button>
         </div>`;
 }
 

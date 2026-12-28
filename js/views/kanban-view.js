@@ -6,7 +6,7 @@ const AREAS = { estudo: 'Estudo', trabalho: 'Trabalho', crescimento: 'Cresciment
 const DONE_SHOWN = 5;
 const EMPTY = { ideas: 'Nenhuma ideia por aqui ainda.', doing: 'Nada em andamento.', done: 'Nada concluído ainda.' };
 
-const TAB = 'h-10 px-4 rounded-full border text-sm font-bold active:scale-95 transition-transform';
+const TAB = 'h-10 px-3.5 rounded-full border text-[13px] font-bold active:scale-95 transition-transform';
 const tabColors = (active) => (active ? 'border-primary bg-primary/20 text-white' : 'border-white/10 bg-surface-container-low text-on-surface-variant');
 export const tab = (label, active, action, extra = '') =>
     `<button ${extra} onclick="${action}" aria-pressed="${active}" class="flex-none ${TAB} ${tabColors(active)}">${label}</button>`;
@@ -19,7 +19,7 @@ function cardItem(card) {
         <li data-card="${escapeHtml(card.id)}" draggable="true" class="flex items-stretch rounded-2xl bg-surface-container border border-white/5 lg:cursor-grab">
             <button data-card-action="open" class="flex-1 min-w-0 flex items-center gap-3 pl-3.5 py-3 text-left">
                 <span class="text-2xl leading-none flex-none">${escapeHtml(card.emoji) || '🎯'}</span>
-                <span class="min-w-0"><span class="block text-[15px] font-bold leading-snug line-clamp-2 break-words">${escapeHtml(card.title)}</span>${details ? `<span class="block text-xs text-on-surface-variant truncate mt-0.5">${details}</span>` : ''}</span>
+                <span class="min-w-0"><span class="text-[15px] font-bold leading-snug line-clamp-2 break-words">${escapeHtml(card.title)}</span>${details ? `<span class="block text-xs text-on-surface-variant truncate mt-0.5">${details}</span>` : ''}</span>
             </button>
             <button data-card-action="move" aria-label="Mover ${escapeHtml(card.title)} de coluna" class="w-12 flex-none flex items-center justify-center active:scale-90 transition-transform">${icon('swap_horiz', 'text-on-surface-variant', 20)}</button>
         </li>`;
@@ -31,7 +31,7 @@ export function getKanbanHTML({ board, column, showAllDone }) {
             <h2 class="text-lg font-extrabold font-headline">Kanban</h2>
             <button onclick="window.openKanbanEditor()" class="h-10 pl-3 pr-4 rounded-full bg-surface-highest border border-white/10 text-sm font-bold flex items-center gap-1.5 active:scale-95 transition-transform">${icon('add', '', 18)}Novo cartão</button>
         </div>
-        <div class="flex gap-2 overflow-x-auto hide-scrollbar -mx-6 px-6 mt-3 lg:hidden">
+        <div class="flex gap-1.5 overflow-x-auto hide-scrollbar -mx-6 px-6 mt-3 lg:hidden">
             ${Object.entries(COLUMNS).map(([id, label]) => tab(`${label} <span class="font-extrabold">${board[id].length}</span>`, id === column, `window.selectKanbanColumn('${id}')`, `data-kanban-tab="${id}"`)).join('')}
         </div>
         <div class="mt-3 lg:grid lg:grid-cols-3 lg:gap-4 lg:items-start">

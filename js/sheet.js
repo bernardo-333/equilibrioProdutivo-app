@@ -58,3 +58,5 @@ export function closeSheet() {
     onClose?.();
 }
 window.closeSheet = closeSheet;
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });

@@ -24,7 +24,7 @@ function libraryCard(item) {
                 <span class="text-3xl leading-none flex-none">${escapeHtml(item.emoji) || emoji}</span>
                 <span class="min-w-0">
                     <span class="block text-[11px] font-bold ${item.status === 'in_progress' ? 'accent-text' : 'text-on-surface-variant'}">${statusOf(item).label}</span>
-                    <span class="block text-[15px] font-bold leading-snug line-clamp-2 break-words">${escapeHtml(item.title)}</span>
+                    <span class="text-[15px] font-bold leading-snug line-clamp-2 break-words">${escapeHtml(item.title)}</span>
                     ${item.author ? `<span class="block text-xs text-on-surface-variant truncate">${escapeHtml(item.author)}</span>` : ''}
                 </span>
             </button>
