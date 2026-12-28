@@ -17,9 +17,10 @@ let reopenWeek = null;    // semana a reabrir depois de informar a hora
 let pendingHabit = null;   // hábito tocado antes de informar a hora de acordar
 
 const today = () => formatDateKey();
-const renderHome = () => window.app?.renderTab('tab-dashboard');
+// Estas janelas também abrem a partir da tela do mês
+const renderCurrent = () => window.app?.renderTab(window.app.currentTab);
 
-function describeDay(date, log) {
+export function describeDay(date, log) {
     return {
         date,
         pct: calcDayPct(log, date),
@@ -133,7 +134,7 @@ window.quickHabit = (habitId, weekToReopen = null) => {
         return;
     }
     DB.updateHabit(habitId, true, today());
-    renderHome();
+    renderCurrent();
     if (weekToReopen) window.openWeekSummary(weekToReopen);
 };
 
@@ -154,7 +155,7 @@ window.saveWakePrompt = () => {
     if (pendingHabit) DB.updateHabit(pendingHabit, true, today());
     pendingHabit = null;
     closeSheet();
-    renderHome();
+    renderCurrent();
     if (reopenWeek) window.openWeekSummary(reopenWeek);
     reopenWeek = null;
 };
@@ -163,15 +164,15 @@ window.markFocusToday = (habitId) => window.quickHabit(habitId, getMonday(today(
 
 window.openWeekSummary = (monday = getReferenceMonday(today())) => {
     const allLogs = DB.getAllDailyLogs();
-    const mondays = shownMondays();
-    const index = mondays.indexOf(monday);
+    const currentMonday = getMonday(today());
+    const firstDate = Object.keys(allLogs).sort()[0] || today();
     openSheet(getWeekSummaryHTML({
         summary: summarizeWeek(allLogs, monday, today()),
         days: weekDates(monday).map(d => describeDay(d, allLogs[d])),
-        isCurrent: monday === mondays.at(-1),
-        isLastWeek: monday === mondays.at(-2),
-        olderMonday: mondays[index - 1] || null,
-        newerMonday: (index >= 0 && mondays[index + 1]) || null
+        isCurrent: monday === currentMonday,
+        isLastWeek: monday === addDays(currentMonday, -7),
+        olderMonday: monday > getMonday(firstDate) ? addDays(monday, -7) : null,
+        newerMonday: monday < currentMonday ? addDays(monday, 7) : null
     }));
 };
 
@@ -192,11 +193,4 @@ window.openDaySummary = (date, fromWeek = false) => {
 
 window.showWakePoint = (label, time) => {
     document.getElementById('wake-readout').innerHTML = `${label}: <strong class="text-white">${time}</strong>`;
-};
-
-window.editDay = (date) => {
-    closeSheet();
-    if (date === today()) return window.openCheckinModal();
-    window.app.selectTab('tab-planner');
-    window.openDailyDetail(date, true);
 };

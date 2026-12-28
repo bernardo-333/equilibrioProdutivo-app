@@ -1,10 +1,11 @@
 import { getCurrentUser, login, logout, onUserChanged } from './firebase.js';
 import { DB } from './database.js';
 import { renderDashboard } from './controllers/dashboard-controller.js';
-import { renderPlanner } from './controllers/planner-controller.js';
+import { renderMonth, resetMonth } from './controllers/month-controller.js';
 import { renderFinances } from './ui-finances.js';
 import { renderSettings } from './ui-settings.js';
 import { escapeHtml, formatDateKey, setAccentColor } from './utils.js';
+import { closeSheet, isSheetOpen } from './sheet.js';
 import { setHabits } from './habits.js';
 import { setWakeRuleStart } from './day-rules.js';
 
@@ -85,12 +86,13 @@ class App {
 
         document.querySelectorAll('.tab-content').forEach(tab => tab.classList.toggle('active', tab.id === tabId));
         document.querySelectorAll('.nav-item').forEach(nav => {
-            const active = nav.dataset.target === tabId;
+            // O mês é um detalhe do Resumo
+            const active = nav.dataset.target === (tabId === 'tab-month' ? 'tab-dashboard' : tabId);
             nav.classList.toggle('accent-text', active);
             nav.querySelector('.material-symbols-outlined').classList.toggle('filled', active);
             if (active) {
                 document.getElementById('header-title').innerHTML =
-                    tabId === 'tab-dashboard' ? this.buildDashboardTitle() : nav.dataset.title;
+                    tabId === 'tab-dashboard' ? this.buildDashboardTitle() : tabId === 'tab-month' ? 'Mês' : nav.dataset.title;
             }
         });
 
@@ -102,8 +104,8 @@ class App {
             case 'tab-dashboard':
                 renderDashboard();
                 break;
-            case 'tab-planner':
-                renderPlanner();
+            case 'tab-month':
+                renderMonth();
                 break;
             case 'tab-finances':
                 renderFinances();
@@ -127,16 +129,50 @@ function applyUserSettings() {
 DB.onWriteError = () => {
     applyUserSettings();
     window.showToast('Não foi possível salvar. A alteração foi desfeita.', 'error');
-    const modalOpen = [...document.querySelectorAll('[id$="-modal"]')].some(m => !m.classList.contains('hidden'));
+    const modalOpen = isSheetOpen() || [...document.querySelectorAll('[id$="-modal"]')].some(m => !m.classList.contains('hidden'));
     if (!modalOpen) window.app?.renderTab(window.app.currentTab);
 };
+
+// ─── Tela do mês ────────────────────────────────────────────────────────────
+// Entra no histórico do navegador para o gesto de voltar do celular funcionar.
+history.scrollRestoration = 'manual';
+let homeScroll = 0;
+
+window.openMonth = () => {
+    homeScroll = window.scrollY;
+    if (!history.state?.month) history.pushState({ month: true }, '');
+    resetMonth();
+    window.app.selectTab('tab-month');
+    window.scrollTo(0, 0);
+};
+window.leaveMonth = () => history.back();
+
+window.addEventListener('popstate', () => {
+    if (window.app?.currentTab !== 'tab-month') return;
+    if (isSheetOpen()) {
+        // Com uma janela aberta, voltar fecha só ela
+        closeSheet();
+        history.pushState({ month: true }, '');
+        return;
+    }
+    window.app.selectTab('tab-dashboard');
+    window.scrollTo(0, homeScroll);
+});
 
 // Registrados uma única vez: sair e entrar de novo cria outro App, não outros eventos
 function bindGlobalEvents() {
     document.querySelectorAll('.nav-item').forEach(item => {
         item.addEventListener('click', () => {
             const { target } = item.dataset;
-            if (window.app && target !== window.app.currentTab) window.app.selectTab(target);
+            if (!window.app || target === window.app.currentTab) return;
+            if (window.app.currentTab === 'tab-month') {
+                if (target === 'tab-dashboard') return window.leaveMonth();
+                window.app.selectTab(target);
+                window.scrollTo(0, 0);
+                history.back(); // tira o mês do histórico; a aba já mudou, então nada mais acontece
+                return;
+            }
+            window.app.selectTab(target);
         });
     });
 

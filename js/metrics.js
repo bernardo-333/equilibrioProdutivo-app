@@ -19,3 +19,11 @@ export function calcBalances(allLogs) {
         sum + Number(log[`income_${wallet}`] || 0) - Number(log[`expense_${wallet}`] || 0), 0);
     return { diaBalance: balance('dia'), dinheiroBalance: balance('din') };
 }
+
+// Gasto de cada carteira nos dias informados
+export function sumExpenses(allLogs, dates) {
+    const spent = (wallet) => dates.reduce((sum, date) => sum + Number(allLogs[date]?.[`expense_${wallet}`] || 0), 0);
+    const dia = spent('dia');
+    const din = spent('din');
+    return { dia, din, total: dia + din };
+}

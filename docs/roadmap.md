@@ -15,10 +15,9 @@
   - [x] Layout e Inputs: Controles de Água, Selects de Qualitativo por Ícones, Inputs de tempo.
   - [x] UI de Checkboxes sofisticados para os Oito Hábitos (Academia, DIO, etc).
   - [x] Inputs Acoplados (Ganhos/Gastos Dinheiro e Dia a Dia).
-- [x] Aba Planner (Antiga Mensal):
-  - [x] Topo: Heatmap (Grid tipo Github de Consistência) e Cards Rápidos de Métricas Pessoais (Perfeitos, Sono, Humor).
-  - [x] Meio: Tabela Diário de Bordo (Cards finos tipo sanfona contendo resumo horizontal e expansão para os 8 hábitos, água e botão editar).
-  - [x] Base: Kanban Base (Carrossel Horizontal interativo e suporte nativo a arrastar-e-soltar / drag and drop).
+- [x] Tela do Mês (aberta pelo Snap; substituiu a aba Planner):
+  - [x] Calendário com filtro por hábito, resumo do mês e diário de bordo.
+- [x] Kanban na tela inicial, ao lado da Biblioteca.
 - [ ] Aba Financeiro: Rascunho das Listas de Entradas/Saídas Históricas.
 - [x] Módulo Biblioteca (Continuar de Onde Parou):
   - [x] UI: Modal de Listagem da Biblioteca (Meus Cursos e Livros).

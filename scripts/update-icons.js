@@ -1,6 +1,8 @@
 // Gera css/fonts/material-symbols.woff2 só com os ícones usados no app.
-// Fica em css/ (não em public/) para o build pôr um hash no nome: sem isso, o navegador usa a fonte antiga em cache.
+// O endereço da fonte leva uma versão (?v=...) em css/style.css e index.html: sem isso, o navegador
+// continua com a fonte antiga em cache e os ícones novos aparecem como texto.
 // Rode `npm run update-icons` sempre que usar um ícone novo (precisa de internet).
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -14,8 +16,7 @@ for (const file of files) {
     const patterns = [
         /material-symbols-outlined[^>]*>\s*([a-z0-9_]+)\s*</g, // <span class="material-symbols-outlined">nome</span>
         /\bicon: *'([a-z0-9_]+)'/g,                            // { icon: 'nome' }
-        /\bicon\('([a-z0-9_]+)'/g,                             // icon('nome')
-        /generateKanbanCol\('[^']*', *'[^']*', *'([a-z0-9_]+)'/g
+        /\bicon\('([a-z0-9_]+)'/g                              // icon('nome')
     ];
     for (const pattern of patterns) {
         for (const [, name] of code.matchAll(pattern)) icons.add(name);
@@ -40,4 +41,9 @@ if (!fontUrl) throw new Error('Fonte não encontrada na resposta do Google Fonts
 
 const font = Buffer.from(await (await download(fontUrl)).arrayBuffer());
 writeFileSync('css/fonts/material-symbols.woff2', font);
+
+const version = createHash('sha256').update(font).digest('hex').slice(0, 8);
+for (const file of ['css/style.css', 'index.html']) {
+    writeFileSync(file, readFileSync(file, 'utf8').replace(/material-symbols\.woff2(\?v=\w+)?/g, `material-symbols.woff2?v=${version}`));
+}
 console.log(`${names.length} ícones, ${(font.length / 1024).toFixed(1)} KB`);
