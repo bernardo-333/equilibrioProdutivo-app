@@ -163,15 +163,15 @@ window.markFocusToday = (habitId) => window.quickHabit(habitId, getMonday(today(
 
 window.openWeekSummary = (monday = getReferenceMonday(today())) => {
     const allLogs = DB.getAllDailyLogs();
-    const mondays = shownMondays();
-    const index = mondays.indexOf(monday);
+    const currentMonday = getMonday(today());
+    const firstDate = Object.keys(allLogs).sort()[0] || today();
     openSheet(getWeekSummaryHTML({
         summary: summarizeWeek(allLogs, monday, today()),
         days: weekDates(monday).map(d => describeDay(d, allLogs[d])),
-        isCurrent: monday === mondays.at(-1),
-        isLastWeek: monday === mondays.at(-2),
-        olderMonday: mondays[index - 1] || null,
-        newerMonday: (index >= 0 && mondays[index + 1]) || null
+        isCurrent: monday === currentMonday,
+        isLastWeek: monday === addDays(currentMonday, -7),
+        olderMonday: monday > getMonday(firstDate) ? addDays(monday, -7) : null,
+        newerMonday: monday < currentMonday ? addDays(monday, 7) : null
     }));
 };
 

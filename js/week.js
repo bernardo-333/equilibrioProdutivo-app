@@ -1,15 +1,15 @@
-// Resumo da semana por hábito: quanto foi feito e como isso se compara ao normal da pessoa.
+// Resumo de um período (semana ou mês): quanto foi feito e como isso se compara ao normal da pessoa.
 import { calcDayPct, getActiveHabits, isHabitActiveOn } from './habits.js';
 import { STREAK_MIN_PCT, isPerfectDay, keepsStreak } from './day-rules.js';
-import { averageMood, averageSleep } from './metrics.js';
+import { averageMood, averageSleep, sumExpenses } from './metrics.js';
 import { addDays, getMonday, isWeekend } from './utils.js';
 
 const BASELINE_WEEKS = 4;
 const MIN_BASELINE_DAYS = 5; // menos que isso não dá para dizer o que é normal
-const MIN_WEEK_DAYS = 2;
+const MIN_PERIOD_DAYS = 2;
 const CHANGE_POINTS = 20;
-const GOOD_PCT = 80;
-const MEDIUM_PCT = 50;
+export const GOOD_PCT = 80;
+export const MEDIUM_PCT = 50;
 
 export const weekDates = (monday) => Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 
@@ -30,8 +30,8 @@ function countHabit(habit, dates, context) {
 }
 
 // Dias que entram na média: descanso, futuro e fim de semana não feito ficam de fora
-function countedDates(monday, { allLogs, today, firstDate }) {
-    return weekDates(monday).filter(date => {
+function countedDates(dates, { allLogs, today, firstDate }) {
+    return dates.filter(date => {
         const log = allLogs[date];
         if (log?.rest_day || !firstDate || date < firstDate || date > today) return false;
         return keepsStreak(log, date) || (date < today && !isWeekend(date));
@@ -78,27 +78,27 @@ function habitStatus({ done, total }, change) {
     return pct < MEDIUM_PCT || (change !== null && change <= -CHANGE_POINTS) ? 'below' : 'medium';
 }
 
-export function summarizeWeek(allLogs, monday, today) {
-    const context = { allLogs, today, firstDate: Object.keys(allLogs).sort()[0] };
-    const dates = weekDates(monday);
-    const previousMonday = addDays(monday, -7);
-    const baselineDates = Array.from({ length: BASELINE_WEEKS }, (_, i) => weekDates(addDays(monday, -7 * (i + 1)))).flat();
+const createContext = (allLogs, today) => ({ allLogs, today, firstDate: Object.keys(allLogs).sort()[0] });
+
+// `previousDates` é o período comparado; `baselineDates`, os dias que definem o normal de cada hábito
+export function summarizePeriod(allLogs, { dates, previousDates, baselineDates }, today) {
+    const context = createContext(allLogs, today);
 
     const habits = getActiveHabits().map(habit => {
-        const week = countHabit(habit, dates, context);
+        const current = countHabit(habit, dates, context);
         const baseline = countHabit(habit, baselineDates, context);
         const baselinePct = baseline.total >= MIN_BASELINE_DAYS ? Math.round(baseline.done / baseline.total * 100) : null;
-        const change = baselinePct !== null && week.total >= MIN_WEEK_DAYS
-            ? Math.round((week.done / week.total - baseline.done / baseline.total) * 100) : null;
+        const change = baselinePct !== null && current.total >= MIN_PERIOD_DAYS
+            ? Math.round((current.done / current.total - baseline.done / baseline.total) * 100) : null;
         return {
             id: habit.id,
             name: habit.name,
-            ...week,
+            ...current,
             baselinePct,
             change,
-            status: habitStatus(week, change),
-            daysLeft: dates.filter((d, i) => week.states[i] === 'pending' && !isWeekend(d)).length,
-            canMarkToday: week.states[dates.indexOf(today)] === 'pending'
+            status: habitStatus(current, change),
+            daysLeft: dates.filter((d, i) => current.states[i] === 'pending' && !isWeekend(d)).length,
+            canMarkToday: current.states[dates.indexOf(today)] === 'pending'
         };
     });
 
@@ -108,17 +108,20 @@ export function summarizeWeek(allLogs, monday, today) {
     const below = byStatus('below').sort(worstFirst);
     const medium = byStatus('medium').sort(worstFirst);
 
-    const counted = countedDates(monday, context);
+    const counted = countedDates(dates, context);
     const [bestDay] = counted
         .map(date => ({ date, pct: calcDayPct(allLogs[date], date) }))
         .filter(d => d.pct >= STREAK_MIN_PCT)
         .sort((a, b) => b.pct - a.pct);
     const [mostImproved] = habits.filter(h => h.change >= CHANGE_POINTS).sort((a, b) => b.change - a.change);
 
+    // Período em andamento: os gastos são comparados até o mesmo ponto do período anterior
+    const inProgress = dates.at(-1) > today;
+    const elapsed = inProgress ? dates.filter(d => d <= today).length : previousDates.length;
+
     return {
-        monday,
         pct: averagePct(counted, allLogs),
-        previousPct: averagePct(countedDates(previousMonday, context), allLogs),
+        previousPct: averagePct(countedDates(previousDates, context), allLogs),
         habits,
         below,
         medium,
@@ -129,12 +132,26 @@ export function summarizeWeek(allLogs, monday, today) {
         streakDays: counted.filter(d => keepsStreak(allLogs[d], d)).length,
         perfectDays: counted.filter(d => isPerfectDay(allLogs[d], d)).length,
         bestDay: bestDay || null,
-        everyDay: habits.filter(h => h.total >= MIN_WEEK_DAYS && h.done === h.total),
+        everyDay: habits.filter(h => h.total >= MIN_PERIOD_DAYS && h.done === h.total),
         mostImproved: mostImproved || null,
         routine: summarizeRoutine(allLogs, dates),
-        previousRoutine: summarizeRoutine(allLogs, weekDates(previousMonday))
+        previousRoutine: summarizeRoutine(allLogs, previousDates),
+        money: sumExpenses(allLogs, dates),
+        previousMoney: sumExpenses(allLogs, previousDates.slice(0, elapsed)),
+        inProgress
     };
 }
+
+export function summarizeWeek(allLogs, monday, today) {
+    const previousWeeks = Array.from({ length: BASELINE_WEEKS }, (_, i) => weekDates(addDays(monday, -7 * (i + 1))));
+    return {
+        monday,
+        ...summarizePeriod(allLogs, { dates: weekDates(monday), previousDates: previousWeeks[0], baselineDates: previousWeeks.flat() }, today)
+    };
+}
+
+export const getWeekPct = (allLogs, monday, today) =>
+    averagePct(countedDates(weekDates(monday), createContext(allLogs, today)), allLogs);
 
 // Segunda e terça ainda têm poucos dias, então mostram a semana passada
 export function getReferenceMonday(today) {

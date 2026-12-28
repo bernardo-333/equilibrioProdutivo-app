@@ -1,47 +1,22 @@
 import { escapeHtml, isWeekend, parseDateKey } from '../utils.js';
 import { STREAK_MIN_PCT } from '../day-rules.js';
 import { toMinutes, toTime } from '../week.js';
-import { getFocusMessage, getHighlights, getWeekMessage } from '../week-message.js';
-
-const WEEKDAYS = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
-const icon = (name, classes = '', size = 18) =>
-    `<span class="material-symbols-outlined ${classes}" style="font-size: ${size}px; font-variation-settings: 'FILL' 1;">${name}</span>`;
+import {
+    comparePct, fact, focusCard, formatDay, formatWater, habitGroups, habitNote, highlightList, icon, moneySpent, MOODS,
+    pctBars, plural, routineFacts, sectionTitle, sheetHeader, shortDate, SLEEPS, summaryTop, WEEKDAYS
+} from './summary-parts.js';
 
 const RING = 2 * Math.PI * 16;
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-const shortDate = (date) => parseDateKey(date).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '').replace(' de ', ' ');
-const weekRange = (from, to) => `${shortDate(from)} a ${shortDate(to)}`;
 
-const MOODS = { nervoso: 'Nervoso', feliz: 'Feliz', produtivo: 'Produtivo', normal: 'Normal', ansioso: 'Ansioso', cansado: 'Cansado', triste: 'Triste' };
-const SLEEPS = { perfeito: 'Perfeito', muito_bom: 'Muito bom', bom: 'Bom', mais_ou_menos: 'Mais ou menos', ruim: 'Ruim' };
-
-// ─── Peças usadas nos resumos da semana e do dia ────────────────────────────
-
-const fact = (iconHtml, label, value, note = '') => `
-    <div class="bg-surface-container rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5 min-w-0">
-        ${iconHtml}<div class="min-w-0"><p class="text-[11px] text-on-surface-variant">${label}</p><p class="text-sm font-bold truncate">${value}</p>${note ? `<p class="text-[11px] text-on-surface-variant truncate">${note}</p>` : ''}</div>
-    </div>`;
-
-// Uma série só, com a cor de destaque. O valor aparece em um dia; os outros mudam ao tocar.
-function weekBars(days, { selected = null, labeled = selected, fromWeek = false } = {}) {
-    const HEIGHT = 80;
-    return `
-        <div class="relative flex mt-7" style="height: ${HEIGHT}px;">
-            <div class="absolute inset-x-0 border-t border-dashed border-white/20" style="bottom: ${HEIGHT * STREAK_MIN_PCT / 100}px;"></div>
-            ${days.map(d => {
-                const height = d.isRestDay ? 0 : Math.round(HEIGHT * d.pct / 100);
-                return `
-                <button data-bar="${d.date}" ${d.isFuture ? 'disabled' : `onclick="window.openDaySummary('${d.date}', ${fromWeek})"`} aria-label="${shortDate(d.date)}: ${d.isRestDay ? 'descanso' : `${d.pct}%`}" class="relative flex-1 h-full flex items-end justify-center">
-                    ${d.date === labeled && !d.isRestDay ? `<span class="absolute text-[11px] font-bold" style="bottom: ${height + 4}px;">${d.pct}%</span>` : ''}
-                    ${d.isRestDay ? `<span class="pb-1">${icon('hotel', 'text-amber-300', 16)}</span>` : `<span class="w-5 rounded-t ${!selected || d.date === selected ? 'bg-primary' : 'bg-primary/40'}" style="height: ${height}px;"></span>`}
-                </button>`;
-            }).join('')}
-        </div>
-        <div class="flex border-t border-white/10 pt-1.5">
-            ${days.map(d => `<span class="flex-1 text-center text-[11px] ${d.date === selected || (!selected && d.isToday) ? 'text-white font-bold' : 'text-on-surface-variant'}">${WEEKDAYS[parseDateKey(d.date).getDay()]}</span>`).join('')}
-        </div>
-        <p class="text-[11px] text-on-surface-variant/70 mt-2">Linha tracejada: ${STREAK_MIN_PCT}%, o mínimo para a ofensiva.</p>`;
-}
+const weekBars = (days, { selected, labeled, fromWeek = false }) => pctBars(days.map(d => ({
+    key: d.date,
+    pct: d.pct,
+    label: WEEKDAYS[parseDateKey(d.date).getDay()],
+    title: shortDate(d.date),
+    isRestDay: d.isRestDay,
+    isStrong: d.isToday,
+    action: d.isFuture ? '' : `window.openDaySummary('${d.date}', ${fromWeek})`
+})), { selected, labeled });
 
 // ─── Snap na tela inicial ───────────────────────────────────────────────────
 
@@ -62,7 +37,7 @@ function dayRing(day) {
         arc = '';
     }
 
-    const label = `${parseDateKey(date).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric' })}: ${isRestDay ? 'descanso' : `${pct}%`}${needsWake ? ', falta a hora que acordou' : ''}`;
+    const label = `${formatDay(date, { weekday: 'long', day: 'numeric' })}: ${isRestDay ? 'descanso' : `${pct}%`}${needsWake ? ', falta a hora que acordou' : ''}`;
     return `
         <button ${isFuture ? 'disabled' : `onclick="window.openDaySummary('${date}')"`} aria-label="${label}" class="flex-1 min-w-0 flex flex-col items-center gap-1 py-1 active:scale-95 transition-transform">
             <span class="text-[10px] font-bold ${isToday ? 'accent-text' : 'text-on-surface-variant'}">${weekday}</span>
@@ -154,11 +129,6 @@ const STATE_MARKS = {
 };
 const GRID = 'display: grid; grid-template-columns: minmax(0, 1fr) repeat(7, 16px) 28px; align-items: center; column-gap: 2px;';
 
-function habitNote({ change, baselinePct }) {
-    if (!change || Math.abs(change) < 10) return '';
-    return `${Math.abs(change)} pontos ${change > 0 ? 'acima' : 'abaixo'} do seu normal (${baselinePct}%)`;
-}
-
 function habitRow(habit) {
     const note = habitNote(habit);
     const description = habit.states.map((s, i) => `${WEEKDAYS[(i + 1) % 7]} ${STATE_LABELS[s]}`).join(', ');
@@ -175,112 +145,24 @@ function habitRow(habit) {
 
 const weekdayHeader = `<div class="text-[10px] font-bold text-on-surface-variant/70 text-center" style="${GRID}" aria-hidden="true"><span></span>${[1, 2, 3, 4, 5, 6, 0].map(d => `<span>${WEEKDAYS[d]}</span>`).join('')}<span></span></div>`;
 
-const habitGroup = (id, title, mark, habits, box) => (habits.length ? `
-    <section data-group="${id}" class="rounded-2xl border px-3.5 pt-3 pb-1 mt-3 ${box}">
-        <h3 class="flex items-center gap-2 text-sm font-extrabold mb-2">${mark}${title}<span class="text-on-surface-variant font-bold">${habits.length}</span></h3>
-        ${weekdayHeader}
-        <div class="divide-y divide-white/5">${habits.map(habitRow).join('')}</div>
-    </section>` : '');
-
-const sheetHeader = (title, subtitle, side = '') => `
-    <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-            <h2 class="text-xl font-extrabold font-headline leading-tight">${title}</h2>
-            <p class="text-sm text-on-surface-variant mt-0.5">${subtitle}</p>
-        </div>
-        <div class="flex items-center gap-3 flex-none">${side}
-            <button onclick="window.closeSheet()" aria-label="Fechar" class="w-10 h-10 rounded-full bg-surface-highest flex items-center justify-center">${icon('close', 'text-on-surface-variant', 20)}</button>
-        </div>
-    </div>`;
-
-function comparePct({ pct, previousPct }) {
-    if (pct === null || previousPct === null) return 'Ainda sem semana anterior para comparar';
-    const change = pct - previousPct;
-    if (change === 0) return 'Igual à semana anterior';
-    return `${plural(Math.abs(change), 'ponto', 'pontos')} ${change > 0 ? 'acima' : 'abaixo'} da semana anterior`;
-}
-
-function focusCard({ focus, below, good }, isCurrent) {
-    if (!focus) {
-        return good.length ? `
-        <section id="week-focus" class="rounded-3xl border border-primary/30 bg-primary/10 p-4 mt-6 flex items-center gap-3">
-            ${icon('check_circle', 'accent-text', 28)}
-            <div><h3 class="font-extrabold">Todos os hábitos em dia</h3><p class="text-sm text-on-surface-variant">Nada abaixo ${isCurrent ? 'até aqui' : 'nesta semana'}. Você merece reconhecer isso.</p></div>
-        </section>` : '';
-    }
-    const urgent = below.length > 0;
-    return `
-        <section id="week-focus" class="rounded-3xl border p-4 mt-6 ${urgent ? 'border-amber-300/40 bg-amber-300/10' : 'border-white/10 bg-surface-container'}">
-            <p class="flex items-center gap-1.5 text-xs font-bold ${urgent ? 'text-amber-200' : 'text-on-surface-variant'}">${icon(urgent ? 'trending_down' : 'trending_up', '', 16)}${urgent ? 'Precisa de atenção' : 'Pode subir'}</p>
-            <div class="flex items-baseline justify-between gap-3 mt-1">
-                <h3 class="text-lg font-extrabold font-headline min-w-0 truncate">${escapeHtml(focus.name)}</h3>
-                <span class="flex-none text-sm font-bold">${focus.done} de ${plural(focus.total, 'dia', 'dias')}</span>
-            </div>
-            <p class="text-sm text-on-surface-variant mt-1">${focus.change <= -10 ? `Seu normal é ${focus.baselinePct}%. ` : ''}${getFocusMessage(focus, isCurrent)}</p>
-            ${focus.canMarkToday ? `<button onclick="window.markFocusToday('${focus.id}')" class="w-full h-11 mt-3 rounded-2xl bg-primary accent-bg font-extrabold text-sm active:scale-95 transition-transform">Marcar como feito hoje</button>` : ''}
-        </section>`;
-}
-
-const HIGHLIGHT_ICONS = {
-    day: icon('local_fire_department', 'accent-text', 20),
-    every: icon('check_circle', 'accent-text', 20),
-    up: icon('trending_up', 'accent-text', 20)
-};
-
-function highlightList(summary) {
-    const items = getHighlights(summary);
-    if (!items.length) return '';
-    return `
-        <h3 class="text-base font-extrabold font-headline mt-7">Conquistas</h3>
-        <ul id="week-highlights" class="mt-2 space-y-2">${items.map(({ type, label, text, date, pct }) => `
-            <li class="flex items-center gap-3 bg-surface-container rounded-2xl px-3.5 py-2.5">${HIGHLIGHT_ICONS[type]}
-                <div class="min-w-0"><p class="text-[11px] text-on-surface-variant">${label}</p><p class="text-sm font-bold break-words first-letter:uppercase">${escapeHtml(text || `${parseDateKey(date).toLocaleDateString('pt-BR', { weekday: 'long' })}, ${pct}%`)}</p></div>
-            </li>`).join('')}</ul>`;
-}
-
-function routineFacts({ routine, previousRoutine }) {
-    const liters = (n) => `${String(n).replace('.', ',')} L`;
-    const facts = [
-        ['wake', icon('wb_sunny', 'text-amber-300'), 'Acordou', toTime],
-        ['sleep', icon('bedtime', 'text-purple-300'), 'Sono', (v) => SLEEPS[v]],
-        ['mood', icon('favorite', 'text-red-300'), 'Humor', (v) => MOODS[v]],
-        ['water', icon('water_drop', 'text-cyan-300'), 'Água por dia', liters]
-    ].filter(([key]) => routine[key] !== null);
-    if (!facts.length) return '';
-    return `
-        <h3 class="text-base font-extrabold font-headline mt-7">Sua rotina</h3>
-        <p class="text-sm text-on-surface-variant mt-0.5">Média da semana, comparada à anterior.</p>
-        <div class="grid grid-cols-2 gap-2 mt-3">${facts.map(([key, mark, label, format]) =>
-            fact(mark, label, format(routine[key]), previousRoutine[key] === null ? '' : `Antes: ${format(previousRoutine[key])}`)).join('')}</div>`;
-}
-
-const weekArrow = (monday, name, label) => `
-    <button ${monday ? `onclick="window.openWeekSummary('${monday}')"` : 'disabled'} aria-label="${label}" class="w-10 h-10 rounded-full flex items-center justify-center ${monday ? 'bg-surface-highest' : 'opacity-30'}">${icon(name, 'text-on-surface-variant', 20)}</button>`;
+const weekArrow = (monday, mark, label) => `
+    <button ${monday ? `onclick="window.openWeekSummary('${monday}')"` : 'disabled'} aria-label="${label}" class="w-10 h-10 rounded-full flex items-center justify-center ${monday ? 'bg-surface-highest' : 'opacity-30'}">${mark}</button>`;
 
 export function getWeekSummaryHTML({ summary, days, isCurrent, isLastWeek, olderMonday, newerMonday }) {
     const title = isCurrent ? 'Sua semana' : isLastWeek ? 'Semana passada' : 'Outra semana';
-    const arrows = `<div class="flex gap-1">${weekArrow(olderMonday, 'chevron_left', 'Semana anterior')}${weekArrow(newerMonday, 'chevron_right', 'Semana seguinte')}</div>`;
-    const chip = (mark, text) => `<span class="flex items-center gap-1.5 rounded-full bg-surface-highest px-3 h-8 text-xs font-bold">${mark}${text}</span>`;
-    const { countedDays, streakDays, perfectDays } = summary;
+    const arrows = `<div class="flex gap-1">${weekArrow(olderMonday, icon('chevron_left', 'text-on-surface-variant', 20), 'Semana anterior')}${weekArrow(newerMonday, icon('chevron_right', 'text-on-surface-variant', 20), 'Semana seguinte')}</div>`;
     return `
-        ${sheetHeader(title, weekRange(summary.monday, days.at(-1).date), arrows)}
-        ${summary.pct === null ? '' : `<p class="mt-4 flex items-baseline gap-2"><span class="text-4xl font-extrabold font-headline">${summary.pct}%</span><span class="text-sm text-on-surface-variant">${comparePct(summary)}</span></p>`}
-        <p id="week-message" class="text-[15px] font-semibold leading-snug mt-2">${escapeHtml(getWeekMessage(summary, isCurrent))}</p>
-        ${countedDays ? `<div class="flex flex-wrap gap-2 mt-3">
-            ${chip(icon('local_fire_department', streakDays ? 'accent-text' : 'text-on-surface-variant', 16), `${streakDays} de ${plural(countedDays, 'dia', 'dias')} na ofensiva`)}
-            ${perfectDays ? chip(icon('check_circle', 'accent-text', 16), plural(perfectDays, 'dia perfeito', 'dias perfeitos')) : ''}
-        </div>` : ''}
+        ${sheetHeader(title, `${shortDate(summary.monday)} a ${shortDate(days.at(-1).date)}`, arrows)}
+        ${summaryTop(summary, isCurrent)}
         ${weekBars(days, { labeled: summary.bestDay?.date, fromWeek: true })}
-        ${focusCard(summary, isCurrent)}
+        ${focusCard(summary, isCurrent, (id) => `window.markFocusToday('${id}')`)}
 
-        <h3 class="text-base font-extrabold font-headline mt-7">Seus hábitos</h3>
+        ${sectionTitle('Seus hábitos')}
         <p class="flex items-center gap-4 text-[11px] text-on-surface-variant mt-1" aria-hidden="true">
             <span class="flex items-center gap-1.5">${STATE_MARKS.done}Feito</span><span class="flex items-center gap-1.5">${STATE_MARKS.miss}Não feito</span><span class="flex items-center gap-1.5">${STATE_MARKS.rest}Descanso</span>
         </p>
-        ${habitGroup('below', 'Abaixo', icon('trending_down', 'text-amber-300'), summary.below, 'border-amber-300/40 bg-amber-300/10')}
-        ${habitGroup('medium', 'Mais ou menos', icon('remove', 'text-on-surface-variant'), summary.medium, 'border-white/10 bg-surface-container')}
-        ${habitGroup('good', 'Bom', icon('check_circle', 'accent-text'), summary.good, 'border-primary/20 bg-surface-container')}
-        ${habitGroup('unknown', 'Ainda sem dados', '', summary.unknown, 'border-white/5')}
+        ${habitGroups(summary, habitRow, weekdayHeader)}
+        ${moneySpent(summary)}
         ${highlightList(summary)}
         ${routineFacts(summary)}`;
 }
@@ -314,7 +196,7 @@ function wakeChart(points) {
 }
 
 export function getDaySummaryHTML({ day, log, habits, days, wakePoints, summary, fromWeek }) {
-    const title = parseDateKey(day.date).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+    const title = formatDay(day.date, { weekday: 'long', day: 'numeric', month: 'long' });
     const done = habits.filter(h => log?.habits?.[h.id]);
     const missed = habits.filter(h => !log?.habits?.[h.id]);
     const status = day.isRestDay ? 'Dia de descanso'
@@ -333,7 +215,7 @@ export function getDaySummaryHTML({ day, log, habits, days, wakePoints, summary,
             ${fact(icon('wb_sunny', 'text-amber-300'), 'Acordou', log.wake_time || 'Não informado')}
             ${fact(icon('bedtime', 'text-purple-300'), 'Sono', SLEEPS[log.sleep] || 'Não informado')}
             ${fact(icon('favorite', 'text-red-300'), 'Humor', MOODS[log.mood] || 'Não informado')}
-            ${fact(icon('water_drop', 'text-cyan-300'), 'Água', `${log.water || 0} L`)}
+            ${fact(icon('water_drop', 'text-cyan-300'), 'Água', formatWater(log.water || 0))}
         </div>` : ''}
         ${day.hasLog && !day.isRestDay ? `
         <div class="grid grid-cols-2 gap-4 mt-4">
@@ -342,10 +224,10 @@ export function getDaySummaryHTML({ day, log, habits, days, wakePoints, summary,
         </div>` : ''}
         <button onclick="window.editDay('${day.date}')" class="w-full h-12 mt-4 rounded-2xl bg-surface-highest border border-white/10 font-bold flex items-center justify-center gap-2 active:scale-95 transition-transform">${icon('edit')} Editar dia</button>
 
-        <h3 class="text-base font-extrabold font-headline mt-7">A semana desse dia</h3>
+        ${sectionTitle('A semana desse dia')}
         <p class="text-sm text-on-surface-variant mt-0.5">Média de ${summary.pct ?? 0}%. ${comparePct(summary)}.</p>
         ${weekBars(days, { selected: day.date, fromWeek })}
 
-        <h3 class="text-base font-extrabold font-headline mt-7">Hora de acordar, 14 dias</h3>
+        ${sectionTitle('Hora de acordar, 14 dias')}
         ${wakeChart(wakePoints)}`;
 }
